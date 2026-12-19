@@ -7,16 +7,34 @@ import {
   redirect,
 } from '@tanstack/react-router'
 import { z } from 'zod'
-import { resolveLoginRedirect } from '@/features/login/logic'
-import { LoginShell, LoginEntry, Logout, PasswordLogin } from '@/features/login/page'
-import { Can, useAuthStore } from '@/sdk'
+import { HomePage } from '@/features/home/page'
+import { resolveLoginRedirect, useLoginStore } from '@/features/login/logic'
+import { LoginShell, LoginEntry, Logout, PasswordLogin, roleLabels } from '@/features/login/page'
+import { useAuthStore } from '@/sdk'
 
 const rootRoute = createRootRoute({ component: Outlet })
+
+function authenticated() {
+  return Boolean(useAuthStore.getState().token?.trim() && useLoginStore.getState().profile)
+}
+
+function registeredDestination(value?: string): string {
+  const target = resolveLoginRedirect(value)
+  const path = new URL(target, 'https://localhost').pathname.replace(/\/$/, '') || '/'
+  return Object.hasOwn(router.routesByPath, path) ? target : '/home'
+}
 
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/login',
   validateSearch: z.object({ redirect: z.string().optional().catch(undefined) }),
+  beforeLoad: ({ search }) => {
+    const destination = registeredDestination(search.redirect)
+    if (authenticated()) {
+      throw redirect({ href: destination, replace: true })
+    }
+    return { destination }
+  },
   component: LoginShell,
 })
 
@@ -31,11 +49,6 @@ const loginIndexRoute = createRoute({
 const passwordRoute = createRoute({
   getParentRoute: () => loginRoute,
   path: 'pwd-login',
-  beforeLoad: ({ search }) => {
-    if (useAuthStore.getState().token) {
-      throw redirect({ href: resolveLoginRedirect(search.redirect), replace: true })
-    }
-  },
   component: PasswordLogin,
 })
 
@@ -47,17 +60,19 @@ const alternateRoutes = (['reset-pwd', 'code-login', 'register'] as const).map((
   }),
 )
 
-const ordersSearchSchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  status: z.enum(['all', 'pending', 'paid', 'cancelled']).default('all'),
-})
-
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  validateSearch: ordersSearchSchema,
   beforeLoad: ({ location }) => {
-    if (!useAuthStore.getState().token) {
+    throw redirect({ to: '/home', search: location.search, hash: location.hash, replace: true })
+  },
+})
+
+const homeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/home',
+  beforeLoad: ({ location }) => {
+    if (!authenticated()) {
       throw redirect({
         to: '/login/pwd-login',
         search: { redirect: location.href },
@@ -65,23 +80,26 @@ const indexRoute = createRoute({
       })
     }
   },
-  component: () => (
-    <div className="min-h-dvh bg-background text-foreground">
-      <header className="flex items-center justify-between border-b border-border px-6 py-3 font-medium">
-        Soybean 管理系统
+  component: function Home() {
+    const { profile, english, dark } = useLoginStore()
+    if (!profile) return null
+    const role = roleLabels[profile.role]
+    return (
+      <HomePage
+        username={profile.username}
+        role={english ? role.en : role.zh}
+        english={english}
+        dark={dark}
+      >
         <Logout />
-      </header>
-      <main data-testid="template-home" className="p-6 text-sm text-muted-foreground">
-        <Can code="order:read" fallback="暂无访问权限">
-          模板就绪：业务功能请放在 src/features/&lt;module&gt;/ 下。
-        </Can>
-      </main>
-    </div>
-  ),
+      </HomePage>
+    )
+  },
 })
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
+  homeRoute,
   loginRoute.addChildren([loginIndexRoute, passwordRoute, ...alternateRoutes]),
 ])
 

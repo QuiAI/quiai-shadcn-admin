@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
-import { Link, Outlet, useNavigate, useRouter, useSearch } from '@tanstack/react-router'
+import { Link, Outlet, useRouteContext, useRouter, useSearch } from '@tanstack/react-router'
 import {
   ChevronDown,
   Crown,
@@ -18,10 +18,9 @@ import {
   UserPlus,
   UserRound,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useForm } from 'react-hook-form'
-import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { toast } from 'sonner'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -46,17 +45,19 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
-import { cn, useAuthStore } from '@/sdk'
-import { demoAccounts, login, loginSchema, resolveLoginRedirect, type Credentials } from './logic'
-
-const usePreferences = create(
-  persist(() => ({ dark: false, english: false, username: '' }), {
-    name: 'soybean-login-preferences',
-  }),
-)
+import { cn } from '@/sdk'
+import {
+  clearSession,
+  defaultAccount,
+  demoAccounts,
+  login,
+  loginSchema,
+  useLoginStore,
+  type Credentials,
+} from './logic'
 
 function LoginTools() {
-  const { dark, english } = usePreferences()
+  const { dark, english } = useLoginStore()
   const themeLabel = dark
     ? english
       ? 'Light mode'
@@ -88,7 +89,7 @@ function LoginTools() {
         >
           <DropdownMenuRadioGroup
             value={english ? 'en' : 'zh'}
-            onValueChange={(value) => usePreferences.setState({ english: value === 'en' })}
+            onValueChange={(value) => useLoginStore.setState({ english: value === 'en' })}
           >
             <DropdownMenuRadioItem value="zh">中文</DropdownMenuRadioItem>
             <DropdownMenuRadioItem value="en">English</DropdownMenuRadioItem>
@@ -103,7 +104,7 @@ function LoginTools() {
         title={themeLabel}
         aria-label={themeLabel}
         aria-pressed={dark}
-        onClick={() => usePreferences.setState({ dark: !dark })}
+        onClick={() => useLoginStore.setState({ dark: !dark })}
       >
         {dark ? <Sun className="size-5" /> : <Moon className="size-5" />}
       </Button>
@@ -112,15 +113,7 @@ function LoginTools() {
 }
 
 export function LoginShell() {
-  const { dark, english } = usePreferences()
-  const title = english ? 'Soybean Admin' : 'Soybean 管理系统'
-
-  useEffect(() => {
-    document.documentElement.lang = english ? 'en' : 'zh-CN'
-    document.documentElement.classList.toggle('dark', dark)
-    document.title = title
-  }, [dark, english, title])
-
+  const { dark, english } = useLoginStore()
   return (
     <main
       data-testid="login-shell"
@@ -155,7 +148,7 @@ export function LoginShell() {
             data-testid="login-title"
             className="text-2xl font-semibold tracking-tight sm:text-3xl"
           >
-            {title}
+            {english ? 'Soybean Admin' : 'Soybean 管理系统'}
           </h1>
         </div>
         <Outlet />
@@ -164,23 +157,26 @@ export function LoginShell() {
   )
 }
 
-const roleLabels = {
+export const roleLabels = {
   'super-admin': {
     zh: '超级管理员',
     en: 'Super admin',
     Icon: Crown,
-    testId: 'login-quick-super-admin',
+    testId: 'login-quick-super',
   },
   admin: { zh: '管理员', en: 'Admin', Icon: ShieldCheck, testId: 'login-quick-admin' },
   user: { zh: '普通用户', en: 'User', Icon: UserRound, testId: 'login-quick-user' },
 }
 
 export function PasswordLogin() {
-  const { dark, english, username } = usePreferences()
+  const { dark, english, username } = useLoginStore()
   const [remember, setRemember] = useState(Boolean(username))
   const [visible, setVisible] = useState(false)
   const { redirect } = useSearch({ from: '/login' })
-  const navigate = useNavigate()
+  const { destination } = useRouteContext({ from: '/login' })
+  const router = useRouter()
+  const queryClient = useQueryClient()
+  const demo = !import.meta.env.VITE_API_BASE
   const {
     register,
     reset,
@@ -189,31 +185,49 @@ export function PasswordLogin() {
     formState: { errors, isSubmitting },
   } = useForm<Credentials>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { username, password: '' },
+    defaultValues: {
+      username: username || (demo ? defaultAccount.username : ''),
+      password: demo ? defaultAccount.password : '',
+    },
   })
 
   const submit = handleSubmit(async (credentials) => {
+    let result
     try {
-      if (!(await login(credentials, remember))) {
-        setError('root', { type: 'credentials' })
-        return
-      }
+      result = await login(credentials, remember, destination)
     } catch {
       setError('root', { type: 'network' })
       return
     }
-    usePreferences.setState({ username: remember ? credentials.username : '' })
-    await navigate({ href: resolveLoginRedirect(redirect), replace: true })
+    if (!result) {
+      setError('root', { type: 'credentials' })
+      return
+    }
+    if (result.switched) {
+      queryClient.clear()
+      router.clearCache()
+    }
+    toast.success(
+      <span data-testid="login-welcome">
+        {english ? 'Welcome back, ' : '欢迎回来，'}
+        {result.username}
+      </span>,
+      { id: 'login-welcome' },
+    )
+    await router.navigate({ href: result.destination, replace: true })
   })
 
   const inputStyle = cn(
     'h-11 pl-10',
-    dark &&
-      'border-primary-foreground/25 bg-foreground/40 placeholder:text-primary-foreground/60 focus-visible:ring-primary-foreground/40',
+    dark
+      ? 'border-primary-foreground/30 bg-foreground text-primary-foreground placeholder:text-primary-foreground/65 focus-visible:ring-primary-foreground/40 dark:bg-foreground'
+      : 'dark:bg-transparent',
   )
   const outlineStyle = cn(
     'h-10 border-border',
-    dark && 'border-primary-foreground/25 bg-transparent',
+    dark
+      ? 'border-primary-foreground/30 bg-transparent hover:bg-primary-foreground/10 hover:text-primary-foreground dark:border-primary-foreground/30 dark:bg-transparent dark:hover:bg-primary-foreground/10'
+      : 'dark:bg-background dark:hover:bg-accent',
   )
   const usernameHint = english ? 'Enter your username' : '请输入用户名'
   const passwordHint = english ? 'Enter your password' : '请输入密码'
@@ -254,7 +268,7 @@ export function PasswordLogin() {
                 id="username-error"
                 data-testid="login-username-error"
                 role="alert"
-                className="text-sm text-destructive"
+                className="border-s-2 border-destructive ps-2 text-sm font-medium"
               >
                 {usernameHint}
               </p>
@@ -309,7 +323,7 @@ export function PasswordLogin() {
                 id="password-error"
                 data-testid="login-password-error"
                 role="alert"
-                className="text-sm text-destructive"
+                className="border-s-2 border-destructive ps-2 text-sm font-medium"
               >
                 {passwordHint}
               </p>
@@ -338,7 +352,11 @@ export function PasswordLogin() {
             </Link>
           </div>
           {errors.root && (
-            <p role="alert" data-testid="login-error" className="text-sm text-destructive">
+            <p
+              role="alert"
+              data-testid="login-error"
+              className="border-s-2 border-destructive ps-2 text-sm font-medium"
+            >
               {errors.root.type === 'credentials'
                 ? english
                   ? 'Incorrect username or password'
@@ -353,7 +371,7 @@ export function PasswordLogin() {
             type="submit"
             className={cn(
               'h-11 w-full text-base font-semibold',
-              dark && 'bg-primary-foreground text-primary hover:bg-primary-foreground/90',
+              dark && 'bg-primary-foreground text-foreground hover:bg-primary-foreground/90',
             )}
             disabled={isSubmitting}
           >
@@ -413,24 +431,47 @@ export function PasswordLogin() {
 }
 
 const entries = {
-  'reset-pwd': { zh: '重置密码', en: 'Reset password' },
-  'code-login': { zh: '验证码登录', en: 'Code login' },
-  register: { zh: '注册账号', en: 'Register' },
+  'reset-pwd': {
+    testId: 'login-reset-pwd-page',
+    zh: '重置密码',
+    en: 'Reset password',
+    hint: '演示账号使用固定密码。返回密码登录后，选择任一身份即可自动填入账号和密码。',
+    hintEn:
+      'Demo passwords are fixed. Return to password login and choose a role to fill in its credentials.',
+  },
+  'code-login': {
+    testId: 'login-code-login-page',
+    zh: '验证码登录',
+    en: 'Code login',
+    hint: '演示环境不发送验证码。请返回密码登录，使用演示账号登录。',
+    hintEn:
+      'Verification codes are unavailable in this demo. Sign in with a demo password instead.',
+  },
+  register: {
+    testId: 'login-register-page',
+    zh: '注册账号',
+    en: 'Register',
+    hint: '体验系统无需注册。返回密码登录后，可选择超级管理员、管理员或普通用户。',
+    hintEn:
+      'No registration is needed. Return to password login to choose a super admin, admin or user account.',
+  },
 }
 
 export function LoginEntry({ entry }: { entry: keyof typeof entries }) {
-  const { dark, english } = usePreferences()
+  const { dark, english } = useLoginStore()
   const search = useSearch({ from: '/login' })
+  const content = entries[entry]
   return (
     <Card
+      data-testid={content.testId}
       className={cn(
         'border-border p-6',
         dark && 'border-primary-foreground/15 bg-primary text-primary-foreground',
       )}
     >
-      <h2 className="text-xl font-semibold">{entries[entry][english ? 'en' : 'zh']}</h2>
-      <p className="text-sm opacity-70">
-        {english ? 'This demo supports password login only.' : '当前演示仅开放密码登录。'}
+      <h2 className="text-xl font-semibold">{english ? content.en : content.zh}</h2>
+      <p className="text-sm leading-relaxed opacity-80">
+        {english ? content.hintEn : content.hint}
       </p>
       <Button asChild variant="secondary">
         <Link to="/login/pwd-login" search={search}>
@@ -443,15 +484,10 @@ export function LoginEntry({ entry }: { entry: keyof typeof entries }) {
 
 export function Logout() {
   const [open, setOpen] = useState(false)
-  const queryClient = useQueryClient()
-  const router = useRouter()
-  const english = usePreferences((state) => state.english)
+  const { dark, english } = useLoginStore()
   const logout = () => {
-    useAuthStore.getState().clearSession()
-    useAuthStore.persist?.clearStorage()
-    queryClient.clear()
-    router.clearCache()
-    void router.navigate({ to: '/login/pwd-login', search: {}, replace: true })
+    toast.dismiss('login-welcome')
+    clearSession()
   }
 
   return (
@@ -462,18 +498,38 @@ export function Logout() {
           {english ? 'Sign out' : '退出登录'}
         </Button>
       </AlertDialogTrigger>
-      <AlertDialogContent data-testid="logout-confirm-dialog" className="border-border">
+      <AlertDialogContent
+        data-testid="logout-dialog"
+        className={cn(
+          'border-border',
+          dark && 'border-primary-foreground/20 bg-primary text-primary-foreground',
+        )}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{english ? 'Sign out?' : '确认退出登录吗？'}</AlertDialogTitle>
-          <AlertDialogDescription>
+          <AlertDialogDescription className={dark ? 'text-primary-foreground/75' : undefined}>
             {english ? 'You’ll return to the login page.' : '退出后将返回登录页。'}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel data-testid="logout-cancel" className="border-border">
+          <AlertDialogCancel
+            data-testid="logout-cancel"
+            className={cn(
+              'border-border',
+              dark && 'border-primary-foreground/30 bg-transparent dark:bg-transparent',
+            )}
+          >
             {english ? 'Cancel' : '取消'}
           </AlertDialogCancel>
-          <AlertDialogAction data-testid="logout-confirm" onClick={logout}>
+          <AlertDialogAction
+            data-testid="logout-confirm"
+            onClick={logout}
+            className={
+              dark
+                ? 'bg-primary-foreground text-foreground hover:bg-primary-foreground/90'
+                : undefined
+            }
+          >
             {english ? 'Sign out' : '确认'}
           </AlertDialogAction>
         </AlertDialogFooter>

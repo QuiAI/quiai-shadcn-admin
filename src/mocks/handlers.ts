@@ -1,8 +1,9 @@
 import { HttpResponse, http } from 'msw'
-import { demoAccounts, loginSchema } from '@/features/login/logic'
+import { defaultAccount, demoAccounts, loginSchema } from '@/features/login/logic'
 import type { PermissionCode } from '@/sdk'
 
-const permissions: Record<(typeof demoAccounts)[number]['role'], PermissionCode[]> = {
+const accounts = [defaultAccount, ...demoAccounts]
+const permissions: Record<(typeof accounts)[number]['role'], PermissionCode[]> = {
   'super-admin': ['admin:all'],
   admin: ['order:read', 'order:write'],
   user: ['order:read'],
@@ -35,19 +36,19 @@ const MOCK_ORDERS = [
 export const handlers = [
   http.post('/api/v1/auth/login', async ({ request }) => {
     const { data } = loginSchema.safeParse(await request.json().catch(() => null))
-    const account = demoAccounts.find(
+    const account = accounts.find(
       ({ username, password }) =>
-        username === data?.username.toLowerCase() && password === data.password,
+        username.toLowerCase() === data?.username.toLowerCase() && password === data.password,
     )
     if (!account) return HttpResponse.json({ message: '用户名或密码错误' }, { status: 401 })
-    return HttpResponse.json({ token: `demo-${account.role}` })
+    return HttpResponse.json({ token: `demo-${account.userId}` })
   }),
   http.get('/api/v1/auth/me', ({ request }) => {
     const authorization = request.headers.get('Authorization')
-    const account = demoAccounts.find(({ role }) => authorization === `Bearer demo-${role}`)
+    const account = accounts.find(({ userId }) => authorization === `Bearer demo-${userId}`)
     if (!account) return HttpResponse.json({ message: '登录已失效' }, { status: 401 })
-    const { username, role } = account
-    return HttpResponse.json({ username, role, permissions: permissions[role] })
+    const { userId, username, role } = account
+    return HttpResponse.json({ userId, username, role, permissions: permissions[role] })
   }),
   http.get('/api/v1/orders', ({ request }) => {
     const url = new URL(request.url)
