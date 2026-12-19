@@ -3,3 +3,4 @@ dist/
 .qforge/
 .env
 .env.local
+.vercel/

@@ -1,0 +1,5 @@
+.qforge/
+.codegraph/
+.env*
+node_modules/
+dist/
