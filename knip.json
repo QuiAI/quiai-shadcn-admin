@@ -1,0 +1,21 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": ["src/main.tsx", "src/sdk/index.ts", "src/components/ui/**/*.{ts,tsx}"],
+  "project": ["src/**/*.{ts,tsx}"],
+  "ignore": ["src/mocks/**"],
+  "ignoreDependencies": [
+    "@hookform/resolvers",
+    "@tanstack/react-table",
+    "class-variance-authority",
+    "date-fns",
+    "es-toolkit",
+    "lucide-react",
+    "react-hook-form",
+    "tw-animate-css",
+    "usehooks-ts",
+    "msw",
+    "openapi-typescript",
+    "oxlint-tailwindcss",
+    "tailwindcss"
+  ]
+}
