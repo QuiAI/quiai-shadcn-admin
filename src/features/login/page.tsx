@@ -15,7 +15,7 @@ import {
   Sun,
   UserRound,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import {
@@ -56,6 +56,8 @@ import {
   redirectFromLogin,
   registerLoginRedirectCheck,
   useLoginStore,
+  validateCaptchaPhone,
+  validateRegisterForm,
   type Credentials,
 } from './logic'
 
@@ -171,6 +173,8 @@ export function LoginEntry({ view }: { view: LoginView }) {
       </h2>
       {view.path === loginViews.code.path ? (
         <CodeLogin />
+      ) : view.path === loginViews.register.path ? (
+        <RegisterForm />
       ) : 'hint' in view ? (
         <div className="space-y-6">
           <p className="text-sm leading-relaxed text-muted-foreground">
@@ -186,6 +190,285 @@ export function LoginEntry({ view }: { view: LoginView }) {
         <PasswordLogin />
       )}
     </>
+  )
+}
+
+function RegisterCodeButton({ phone, onCheck }: { phone: string; onCheck: () => void }) {
+  const english = useLoginStore((state) => state.english)
+  const [wait, setWait] = useState<number | 'sending'>(0)
+
+  useEffect(() => {
+    if (wait === 0) return
+    const timer = window.setTimeout(
+      () => {
+        if (wait === 'sending') {
+          toast.success(
+            useLoginStore.getState().english
+              ? 'Verification code sent (Mock)'
+              : '验证码发送成功（Mock）',
+            { id: 'register-send-success' },
+          )
+          setWait(10)
+        } else {
+          setWait(wait - 1)
+        }
+      },
+      wait === 'sending' ? 500 : 1000,
+    )
+    return () => window.clearTimeout(timer)
+  }, [wait])
+
+  function sendCode() {
+    onCheck()
+    if (wait === 0 && !validateCaptchaPhone(phone)) setWait('sending')
+  }
+
+  return (
+    <Button
+      data-testid="register-send-code"
+      type="button"
+      variant="outline"
+      className="h-10 w-32 border-border px-2 tabular-nums shadow-none disabled:text-muted-foreground disabled:opacity-100 dark:bg-transparent"
+      disabled={wait !== 0}
+      aria-busy={wait === 'sending'}
+      onClick={sendCode}
+    >
+      {wait === 'sending' ? (
+        <>
+          <LoaderCircle aria-hidden="true" className="motion-safe:animate-spin" />
+          {english ? 'Sending' : '发送中'}
+        </>
+      ) : wait > 0 ? (
+        english ? (
+          `Resend in ${wait}s`
+        ) : (
+          `${wait}秒后重新获取`
+        )
+      ) : english ? (
+        'Get code'
+      ) : (
+        '获取验证码'
+      )}
+    </Button>
+  )
+}
+
+const registerMessages = {
+  zh: {
+    phone: { required: '请输入手机号', invalid: '手机号格式不正确' },
+    code: { required: '请输入验证码', invalid: '验证码格式不正确，请输入 6 位数字' },
+    password: {
+      label: '密码',
+      placeholder: '请输入密码',
+      required: '请输入密码',
+      invalid: '密码须为 6–18 位字母、数字或下划线',
+    },
+    confirmPassword: {
+      label: '确认密码',
+      placeholder: '请再次输入密码',
+      required: '请输入确认密码',
+      mismatch: '两次输入的密码不一致',
+    },
+    show: '显示',
+    hide: '隐藏',
+    success: '注册成功',
+  },
+  en: {
+    phone: { required: 'Enter your phone number', invalid: 'Invalid phone number' },
+    code: { required: 'Enter code', invalid: 'Enter a six-digit code' },
+    password: {
+      label: 'Password',
+      placeholder: 'Enter your password',
+      required: 'Enter your password',
+      invalid: 'Use 6–18 letters, digits or underscores.',
+    },
+    confirmPassword: {
+      label: 'Confirm password',
+      placeholder: 'Re-enter your password',
+      required: 'Confirm your password',
+      mismatch: 'Passwords do not match',
+    },
+    show: 'Show ',
+    hide: 'Hide ',
+    success: 'Registration successful',
+  },
+}
+
+function RegisterPasswordField({
+  name,
+  value,
+  onChange,
+  error,
+}: {
+  name: 'password' | 'confirmPassword'
+  value: string
+  onChange: (value: string) => void
+  error?: string
+}) {
+  const [visible, setVisible] = useState(false)
+  const english = useLoginStore((state) => state.english)
+  const confirm = name === 'confirmPassword'
+  const messages = english ? registerMessages.en : registerMessages.zh
+  const { label, placeholder } = messages[name]
+  const action = visible ? messages.hide : messages.show
+  const errorId = confirm ? 'register-confirm-password-error' : 'register-password-error'
+
+  return (
+    <div className="login-field has-[.login-feedback]:pb-2">
+      <div className="relative">
+        <Input
+          data-testid={confirm ? 'register-confirm-password' : 'register-password'}
+          name={name}
+          type={visible ? 'text' : 'password'}
+          autoComplete="new-password"
+          placeholder={placeholder}
+          aria-label={label}
+          aria-invalid={!!error}
+          aria-describedby={error && errorId}
+          className="h-10 pr-10 shadow-none dark:bg-transparent"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        <Button
+          data-testid={confirm ? 'register-confirm-password-toggle' : 'register-password-toggle'}
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={action + label.toLowerCase()}
+          aria-pressed={visible}
+          className="absolute top-1 right-1 text-foreground"
+          onClick={() => setVisible(!visible)}
+        >
+          {visible ? <EyeOff className="size-4.5" /> : <Eye className="size-4.5" />}
+        </Button>
+      </div>
+      {error && (
+        <p id={errorId} data-testid={errorId} role="alert" className="login-feedback">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function RegisterForm() {
+  const english = useLoginStore((state) => state.english)
+  const search = useSearch({ from: '/login' })
+  const [phone, setPhone] = useState('')
+  const [code, setCode] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [phoneChecked, setPhoneChecked] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
+  const errors = validateRegisterForm({ phone, code, password, confirmPassword })
+  const phoneError = (submitted || phoneChecked) && errors.phone
+  const codeError = submitted && errors.code
+  const passwordError = submitted && errors.password
+  const confirmError = (submitted || confirmPassword !== '') && errors.confirmPassword
+  const messages = english ? registerMessages.en : registerMessages.zh
+
+  useEffect(() => {
+    return () => {
+      toast.dismiss('register-send-success')
+      toast.dismiss('register-success')
+    }
+  }, [])
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSubmitted(true)
+    if (Object.keys(errors).length) return
+    toast.success(<span data-testid="register-success">{messages.success}</span>, {
+      id: 'register-success',
+    })
+  }
+
+  return (
+    <form data-testid="register-form" noValidate onSubmit={submit}>
+      <div className="login-field has-[.login-feedback]:pb-2">
+        <Input
+          data-testid="register-phone"
+          name="phone"
+          type="tel"
+          autoComplete="tel"
+          placeholder={messages.phone.required}
+          aria-label={messages.phone.required}
+          aria-invalid={!!phoneError}
+          aria-describedby={phoneError ? 'register-phone-error' : undefined}
+          className="h-10 shadow-none dark:bg-transparent"
+          value={phone}
+          onChange={(event) => setPhone(event.target.value)}
+        />
+        {phoneError && (
+          <p
+            id="register-phone-error"
+            data-testid="register-phone-error"
+            role="alert"
+            className="login-feedback"
+          >
+            {messages.phone[phoneError]}
+          </p>
+        )}
+      </div>
+      <div className="login-field has-[.login-feedback]:pb-2">
+        <div className="flex items-center gap-4">
+          <Input
+            data-testid="register-code"
+            name="code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            placeholder={messages.code.required}
+            aria-label={messages.code.required}
+            aria-invalid={!!codeError}
+            aria-describedby={codeError ? 'register-code-error' : undefined}
+            className="h-10 flex-1 shadow-none dark:bg-transparent"
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+          />
+          <RegisterCodeButton phone={phone} onCheck={() => setPhoneChecked(true)} />
+        </div>
+        {codeError && (
+          <p
+            id="register-code-error"
+            data-testid="register-code-error"
+            role="alert"
+            className="login-feedback"
+          >
+            {messages.code[codeError]}
+          </p>
+        )}
+      </div>
+      <RegisterPasswordField
+        name="password"
+        value={password}
+        onChange={setPassword}
+        error={passwordError ? messages.password[passwordError] : undefined}
+      />
+      <RegisterPasswordField
+        name="confirmPassword"
+        value={confirmPassword}
+        onChange={setConfirmPassword}
+        error={confirmError ? messages.confirmPassword[confirmError] : undefined}
+      />
+      <div className="flex flex-col gap-4.5">
+        <Button
+          data-testid="register-submit"
+          type="submit"
+          className="h-10 w-full rounded-full text-base dark:bg-sidebar-primary dark:text-white dark:hover:bg-sidebar-primary/90"
+        >
+          {english ? 'Confirm' : '确认'}
+        </Button>
+        <Button
+          asChild
+          variant="outline"
+          className="h-10 w-full rounded-full border-border text-base shadow-none dark:bg-transparent"
+        >
+          <Link data-testid="register-back" to={passwordPath} search={search}>
+            <span data-testid="login-back-pwd">{english ? 'Back' : '返回'}</span>
+          </Link>
+        </Button>
+      </div>
+    </form>
   )
 }
 
@@ -419,7 +702,9 @@ function PasswordLogin() {
             to={`/login/${registerView.path}`}
             search={search}
           >
-            {english ? registerView.en : registerView.zh}
+            <span data-testid="login-register-entry">
+              {english ? registerView.en : registerView.zh}
+            </span>
           </Link>
         </Button>
       </div>

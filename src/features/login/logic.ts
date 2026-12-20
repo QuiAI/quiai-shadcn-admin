@@ -12,13 +12,7 @@ export const loginViews = {
     hint: '演示环境不发送验证码。请返回密码登录，选择快捷身份登录。',
     hintEn: 'Codes are unavailable in this demo. Choose an account on the password login page.',
   },
-  register: {
-    path: 'register',
-    zh: '注册账号',
-    en: 'Register',
-    hint: '体验系统无需注册。返回密码登录后，可选择超级管理员、管理员或普通用户。',
-    hintEn: 'No registration is needed. Return to password login to choose an account.',
-  },
+  register: { path: 'register', zh: '注册账号', en: 'Register' },
   reset: {
     path: 'reset-pwd',
     zh: '重置密码',
@@ -116,6 +110,31 @@ export function validateCodeLogin(input: { phone: string; code: string }): {
         errors[field] = issue.message === 'required' ? 'required' : 'invalid'
       }
     }
+  }
+  return errors
+}
+
+export function validateRegisterForm(input: {
+  phone: string
+  code: string
+  password: string
+  confirmPassword: string
+}): {
+  phone?: 'required' | 'invalid'
+  code?: 'required' | 'invalid'
+  password?: 'required' | 'invalid'
+  confirmPassword?: 'required' | 'mismatch'
+} {
+  const errors: ReturnType<typeof validateRegisterForm> = validateCodeLogin(input)
+  if (!input.password.trim()) {
+    errors.password = 'required'
+  } else if (!loginSchema.shape.password.safeParse(input.password).success) {
+    errors.password = 'invalid'
+  }
+  if (!input.confirmPassword.trim()) {
+    errors.confirmPassword = 'required'
+  } else if (input.confirmPassword !== input.password) {
+    errors.confirmPassword = 'mismatch'
   }
   return errors
 }
