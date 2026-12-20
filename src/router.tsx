@@ -9,6 +9,7 @@ import {
 } from '@tanstack/react-router'
 import { z } from 'zod'
 import { AboutPage } from '@/features/about/page'
+import { CopyPage } from '@/features/copy/page'
 import { NotFoundPage } from '@/features/error/not-found'
 import { ErrorPage } from '@/features/error/page'
 import { HomePage } from '@/features/home/page'
@@ -37,6 +38,7 @@ import { useAuthStore } from '@/sdk'
 const rootRoute = createRootRoute({ component: Outlet })
 const pluginPath = '/plugin'
 const barcodePath = '/plugin/barcode'
+const copyPath = '/plugin/copy'
 
 function applicationMenus(english: boolean) {
   return [
@@ -47,6 +49,7 @@ function applicationMenus(english: boolean) {
       label: english ? 'Plugins' : '插件示例',
       children: [
         { key: 'plugin_barcode', path: barcodePath, label: english ? 'Barcode' : '条形码' },
+        { key: 'plugin_copy', path: copyPath, label: english ? 'Clipboard' : '剪贴板' },
       ],
     },
   ]
@@ -261,6 +264,13 @@ const barcodeRoute = createRoute({
   component: lazyRouteComponent(() => import('@/features/barcode/page'), 'BarcodePage'),
 })
 
+const copyRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: copyPath,
+  onEnter: rememberTab,
+  component: CopyPage,
+})
+
 const profileRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: protectedPaths.profile,
@@ -388,6 +398,7 @@ const routeTree = rootRoute.addChildren([
     aboutRoute,
     pluginRoute,
     barcodeRoute,
+    copyRoute,
     profileRoute,
     userCenterRoute,
     manageRoute,
