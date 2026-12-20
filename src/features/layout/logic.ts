@@ -216,6 +216,39 @@ export function filterMenuByRoles(
   return result
 }
 
+export function searchMenuRoutes(
+  menus: ReturnType<typeof filterMenuByRoles>,
+  keyword: string,
+): Array<{ path: string; label: string; parentLabels: string[] }> {
+  const normalize = (value: string) => value.replace(/\s+/g, '').toLowerCase()
+  const query = normalize(keyword)
+  if (!query) return []
+
+  const matches: Array<{ path: string; label: string; parentLabels: string[] }> = []
+  function visit(items: readonly MenuItem[], parentLabels: string[]) {
+    for (const { path, label, children, meta } of items) {
+      if (children?.length) {
+        visit(children, [...parentLabels, label])
+      } else if (!meta?.href && normalize(label).includes(query)) {
+        matches.push({ path, label, parentLabels })
+      }
+    }
+  }
+  visit(menus, [])
+  return matches
+}
+
+export function nextSearchIndex(
+  currentIndex: number,
+  resultCount: number,
+  direction: 'up' | 'down',
+): number {
+  if (resultCount <= 0) return -1
+  if (currentIndex < 0 || currentIndex >= resultCount)
+    return direction === 'up' ? resultCount - 1 : 0
+  return (currentIndex + (direction === 'up' ? -1 : 1) + resultCount) % resultCount
+}
+
 export function routePath(pathname: string) {
   return pathname.replace(/[?#].*$/, '').replace(/\/+$/, '') || '/'
 }

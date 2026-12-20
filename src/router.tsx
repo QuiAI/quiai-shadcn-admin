@@ -39,23 +39,31 @@ function profileRoles(profile: ReturnType<typeof useLoginStore.getState>['profil
   return profile ? (profile.roles ?? [roleCodes[profile.role]]) : []
 }
 
+const userCenterPath = '/user-center'
+
+function accountPages(english: boolean) {
+  return [
+    { key: 'profile', path: protectedPaths.profile, label: english ? 'Profile' : '个人资料' },
+    { key: 'user-center', path: userCenterPath, label: english ? 'User center' : '个人中心' },
+  ]
+}
+
 function navigation(pathname: string) {
   const { profile } = useLoginStore.getState()
   return resolveNavigation({
     pathname,
     authenticated: Boolean(useAuthStore.getState().token?.trim() && profile),
     roles: profileRoles(profile),
-    menus: [
-      ...applicationMenus(false),
-      { key: 'profile', path: protectedPaths.profile, label: '个人资料' },
-    ],
+    menus: [...applicationMenus(false), ...accountPages(false)],
   })
 }
 
 const aboutPath = '/about'
 
-function aboutDestination(value?: string) {
-  if (value && routePath(value) === aboutPath && !value.includes('\\')) return value
+function shellDestination(value?: string) {
+  if (value && [aboutPath, userCenterPath].includes(routePath(value)) && !value.includes('\\')) {
+    return value
+  }
 }
 
 const loginRoute = createRoute({
@@ -63,14 +71,14 @@ const loginRoute = createRoute({
   path: '/login',
   validateSearch: z.object({ redirect: z.string().optional().catch(undefined) }),
   beforeLoad: ({ search }) => {
-    const about = aboutDestination(search.redirect)
+    const destination = shellDestination(search.redirect)
     if (navigation('/login').type === 'redirect') {
       throw redirect({
-        href: about ?? (search.redirect ? resolveLoginRedirect(search.redirect) : '/'),
+        href: destination ?? (search.redirect ? resolveLoginRedirect(search.redirect) : '/'),
         replace: true,
       })
     }
-    return { about, previousUserId: useLoginStore.getState().previousUserId }
+    return { destination, previousUserId: useLoginStore.getState().previousUserId }
   },
   component: LoginShell,
 })
@@ -146,6 +154,8 @@ const layoutRoute = createRoute({
     return (
       <AppLayout
         menus={menus}
+        accountPages={accountPages(english)}
+        username={profile.username}
         english={english}
         dark={dark}
         toggleTheme={() => useLoginStore.setState({ dark: !dark })}
@@ -169,12 +179,15 @@ const homeRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: protectedPaths.home,
   beforeLoad: ({ preload }) => {
-    // Login falls back to home for paths outside C01. Resume About only for the same account.
+    // Login falls back to home for paths outside C01. Resume only for the same account.
     if (preload) return
     const login = router.state.matches.find((match) => match.routeId === loginRoute.id)
     const context = login?.context
-    if (context?.about && context.previousUserId === useLoginStore.getState().profile?.userId) {
-      throw redirect({ href: context.about, replace: true })
+    if (
+      context?.destination &&
+      context.previousUserId === useLoginStore.getState().profile?.userId
+    ) {
+      throw redirect({ href: context.destination, replace: true })
     }
   },
   onEnter: rememberTab,
@@ -203,22 +216,31 @@ const aboutRoute = createRoute({
   },
 })
 
+function Profile() {
+  const { profile, english } = useLoginStore()
+  if (!profile) return null
+  return (
+    <ProfilePage
+      userId={profile.userId}
+      userName={profile.username}
+      roles={profile.roles ?? [roleCodes[profile.role]]}
+      english={english}
+    />
+  )
+}
+
 const profileRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: protectedPaths.profile,
   onEnter: rememberTab,
-  component: function Profile() {
-    const { profile, english } = useLoginStore()
-    if (!profile) return null
-    return (
-      <ProfilePage
-        userId={profile.userId}
-        userName={profile.username}
-        roles={profile.roles ?? [roleCodes[profile.role]]}
-        english={english}
-      />
-    )
-  },
+  component: Profile,
+})
+
+const userCenterRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: userCenterPath,
+  onEnter: rememberTab,
+  component: Profile,
 })
 
 const manageRoute = createRoute({
@@ -333,6 +355,7 @@ const routeTree = rootRoute.addChildren([
     homeRoute,
     aboutRoute,
     profileRoute,
+    userCenterRoute,
     manageRoute,
     ...manageRoutes,
     exceptionRoute,

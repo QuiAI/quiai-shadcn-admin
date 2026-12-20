@@ -1,10 +1,14 @@
 import { Link, useLocation, useNavigate } from '@tanstack/react-router'
 import {
+  ArrowRight,
   ChevronDown,
+  CircleUserRound,
   ExternalLink,
+  Fullscreen,
   House,
   Languages,
   ListTree,
+  LogOut,
   Maximize,
   Menu,
   Minimize,
@@ -13,8 +17,10 @@ import {
   PanelLeftOpen,
   Pin,
   PinOff,
+  Search,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Sprout,
   Sun,
   Users,
@@ -42,6 +48,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -57,12 +64,14 @@ import {
   childMenuWidth,
   getSiderAndCollapsedWidth,
   layoutModes,
+  nextSearchIndex,
   resolveBreadcrumbs,
   resolveLayout,
   resolveMenuPath,
   resolveMenuSelection,
   resolveScroll,
   routePath,
+  searchMenuRoutes,
   transitionBreakpoint,
   type LayoutMode,
   type LayoutState,
@@ -71,6 +80,8 @@ import {
 import '@/styles/layout.css'
 
 interface Preferences extends LayoutState {
+  showSearch: boolean
+  showLanguage: boolean
   mixSiderFixed: boolean
   headerFixed: boolean
   scrollMode: 'content' | 'wrapper'
@@ -84,23 +95,38 @@ const usePreferences = create<Preferences>()(
       mobile: false,
       drawerOpen: false,
       backup: null,
+      showSearch: true,
+      showLanguage: true,
       mixSiderFixed: false,
       headerFixed: true,
       scrollMode: 'content',
     }),
     {
       name: 'soybean-layout',
-      partialize: ({ mode, collapsed, backup, mixSiderFixed, headerFixed, scrollMode }) => ({
+      partialize: ({
+        mode,
+        collapsed,
+        backup,
+        mixSiderFixed,
+        headerFixed,
+        scrollMode,
+        showSearch,
+        showLanguage,
+      }) => ({
         ...(backup ?? { mode, collapsed }),
         mixSiderFixed,
         headerFixed,
         scrollMode,
+        showSearch,
+        showLanguage,
       }),
     },
   ),
 )
 
 const icons: Record<string, LucideIcon> = {
+  profile: CircleUserRound,
+  'user-center': CircleUserRound,
   home: House,
   manage: Settings,
   user: Users,
@@ -650,7 +676,7 @@ function LayoutControls({ mode, english }: { mode: LayoutMode; english: boolean 
   )
 }
 
-function FullscreenButton({ english }: { english: boolean }) {
+function BrowserFullscreenButton({ english }: { english: boolean }) {
   const [full, setFull] = useState(!!document.fullscreenElement)
   useEffect(() => {
     const update = () => setFull(!!document.fullscreenElement)
@@ -679,9 +705,312 @@ function FullscreenButton({ english }: { english: boolean }) {
   )
 }
 
+function MenuSearch({
+  menus,
+  english,
+  mobile,
+  select,
+}: Pick<NavigationProps, 'menus' | 'english' | 'select'> & { mobile: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [keyword, setKeyword] = useState('')
+  const [ready, setReady] = useState(false)
+  const [index, setIndex] = useState(0)
+  const input = useRef<HTMLInputElement>(null)
+  const active = useRef<HTMLButtonElement>(null)
+  const title = english ? 'Search menus' : '全局搜索'
+  const pending = !!keyword.trim() && !ready
+  const results = ready ? searchMenuRoutes(menus, keyword) : []
+
+  function changeKeyword(value: string) {
+    setKeyword(value)
+    setReady(false)
+    setIndex(0)
+  }
+
+  function changeOpen(next: boolean) {
+    if (next) changeKeyword('')
+    setOpen(next)
+  }
+
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return
+      if (event.defaultPrevented || event.isComposing) return
+      if (
+        event.target instanceof Element &&
+        event.target.closest('[role="dialog"][data-state="open"], [role="alertdialog"]')
+      ) {
+        return
+      }
+      event.preventDefault()
+      if (!event.repeat && !open) changeOpen(true)
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [open])
+
+  // The two timers are mutually exclusive. Reopening cancels the previous close.
+  useLayoutEffect(() => {
+    if (!keyword) return
+    if (open && !keyword.trim()) return
+    const timer = open
+      ? window.setTimeout(() => setReady(true), 300)
+      : window.setTimeout(() => changeKeyword(''), 200)
+    return () => window.clearTimeout(timer)
+  }, [open, keyword])
+
+  useLayoutEffect(() => {
+    if (open) input.current?.focus()
+  }, [open])
+  useLayoutEffect(() => {
+    active.current?.scrollIntoView({ block: 'nearest' })
+  }, [index, ready])
+
+  function choose(position: number) {
+    const result = results[position]
+    if (!open || !result) return
+    const item = resolveMenuPath(menus, result.path).at(-1)
+    if (!item) return
+    changeOpen(false)
+    select(item)
+  }
+
+  return (
+    <Sheet open={open} onOpenChange={changeOpen}>
+      <SheetTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          data-testid="layout-search-toggle"
+          aria-label={title}
+          title={title + ' (Ctrl / ⌘ + K)'}
+          aria-keyshortcuts="Control+k Meta+k"
+        >
+          <Search />
+        </Button>
+      </SheetTrigger>
+      <SheetContent
+        side="top"
+        showCloseButton={false}
+        className="soybean-ui shell-search"
+        data-testid="layout-search-modal"
+        aria-describedby={undefined}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          input.current?.focus()
+        }}
+        onEscapeKeyDown={(event) => {
+          if (event.isComposing) event.preventDefault()
+        }}
+      >
+        <SheetTitle className="sr-only">{title}</SheetTitle>
+        <div className="flex items-center gap-2 p-4">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute top-3 left-3 size-5 text-muted-foreground" />
+            <Input
+              ref={input}
+              className="h-11 pl-10"
+              data-testid="layout-search-input"
+              aria-label={title}
+              role="combobox"
+              aria-autocomplete="list"
+              aria-controls="shell-search-list"
+              aria-expanded={open}
+              aria-activedescendant={results[index] ? 'shell-option-' + index : undefined}
+              autoComplete="off"
+              placeholder={english ? 'Enter keywords to search' : '请输入关键词搜索'}
+              value={keyword}
+              onChange={(event) => changeKeyword(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return
+                const key = event.key
+                if (key === 'Enter') {
+                  event.preventDefault()
+                  choose(index)
+                } else if (results.length && (key === 'ArrowUp' || key === 'ArrowDown')) {
+                  event.preventDefault()
+                  setIndex((current) =>
+                    nextSearchIndex(current, results.length, key === 'ArrowUp' ? 'up' : 'down'),
+                  )
+                }
+              }}
+            />
+          </div>
+          {mobile && (
+            <Button
+              variant="ghost"
+              data-testid="layout-search-cancel"
+              onClick={() => changeOpen(false)}
+            >
+              {english ? 'Cancel' : '取消'}
+            </Button>
+          )}
+        </div>
+        <div className="min-h-0 overflow-y-auto px-4 max-sm:flex-1">
+          <div
+            role="listbox"
+            id="shell-search-list"
+            aria-label={title}
+            aria-busy={pending}
+            data-testid="layout-search-results"
+          >
+            {results.map(({ path, label, parentLabels }, position) => {
+              const selected = index === position
+              return (
+                <button
+                  type="button"
+                  key={path}
+                  ref={selected ? active : undefined}
+                  id={'shell-option-' + position}
+                  role="option"
+                  aria-selected={selected}
+                  tabIndex={-1}
+                  data-testid="layout-search-result"
+                  data-active={selected}
+                  className="mb-2 flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 rounded-md bg-muted px-4 py-2 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring aria-selected:bg-primary aria-selected:text-primary-foreground"
+                  onMouseMove={() => setIndex(position)}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => choose(position)}
+                >
+                  {[...parentLabels, label].join(' / ')}
+                  {selected && <ArrowRight className="size-4 shrink-0" />}
+                </button>
+              )
+            })}
+          </div>
+          {pending && (
+            <p role="status" className="shell-search-message">
+              {english ? 'Searching…' : '搜索中…'}
+            </p>
+          )}
+          {ready && !results.length && (
+            <p role="status" data-testid="layout-search-empty" className="shell-search-message">
+              {english ? 'No results' : '无数据'}
+            </p>
+          )}
+        </div>
+        <div data-testid="layout-search-shortcuts" className="shell-shortcuts">
+          <span>
+            <kbd>↵</kbd> {english ? 'Confirm' : '确认'}
+          </span>
+          <span>
+            <kbd>↑↓</kbd> {english ? 'Switch' : '切换'}
+          </span>
+          <span>
+            <kbd>ESC</kbd> {english ? 'Close' : '关闭'}
+          </span>
+        </div>
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+function ThemeSettings({ english }: { english: boolean }) {
+  const { showSearch, showLanguage } = usePreferences()
+  const title = english ? 'Theme settings' : '主题配置'
+  return (
+    <Sheet>
+      <SheetTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          data-testid="layout-theme-settings"
+          aria-label={title}
+          title={title}
+        >
+          <SlidersHorizontal />
+        </Button>
+      </SheetTrigger>
+      <SheetContent
+        data-testid="layout-theme-drawer"
+        aria-describedby={undefined}
+        className="soybean-ui gap-0 overflow-auto border-border bg-card p-5 text-foreground"
+      >
+        <SheetTitle className="mb-4">{title}</SheetTitle>
+        <label className="flex items-center justify-between border-t border-border py-4 text-sm">
+          {english ? 'Global search' : '全局搜索'}
+          <Switch
+            data-testid="layout-search-preference"
+            checked={showSearch}
+            onCheckedChange={(checked) => usePreferences.setState({ showSearch: checked })}
+          />
+        </label>
+        <label className="flex items-center justify-between border-t border-border py-4 text-sm">
+          {english ? 'Language switch' : '语言切换'}
+          <Switch
+            data-testid="layout-language-preference"
+            checked={showLanguage}
+            onCheckedChange={(checked) => usePreferences.setState({ showLanguage: checked })}
+          />
+        </label>
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+function UserMenu({
+  username,
+  english,
+  onLogout,
+}: {
+  username: string
+  english: boolean
+  onLogout: () => void
+}) {
+  const name = username === 'super' ? 'Super' : username
+  const navigate = useNavigate()
+  const logoutSelected = useRef(false)
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button data-testid="layout-user-menu" variant="ghost" className="gap-2 px-2">
+          <span
+            aria-hidden="true"
+            className="grid size-7 place-items-center rounded-full bg-secondary font-semibold text-primary"
+          >
+            {name.charAt(0).toUpperCase()}
+          </span>
+          <span className="max-w-20 truncate">{name}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="soybean-ui w-40 border-border p-1.5"
+        onCloseAutoFocus={(event) => {
+          if (!logoutSelected.current) return
+          logoutSelected.current = false
+          event.preventDefault()
+          onLogout()
+        }}
+      >
+        <DropdownMenuItem
+          data-testid="layout-user-center"
+          className="h-10 cursor-pointer"
+          onSelect={() => void navigate({ to: '/user-center' })}
+        >
+          <CircleUserRound />
+          {english ? 'User center' : '个人中心'}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          data-testid="layout-user-logout"
+          className="h-10 cursor-pointer"
+          onSelect={() => {
+            logoutSelected.current = true
+          }}
+        >
+          <LogOut />
+          {english ? 'Log out' : '退出登录'}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 interface LayoutProps {
   children: ReactNode
   logout: ReactNode
+  username: string
+  accountPages: MenuItem[]
   tabs: string[]
   menus: MenuItem[]
   english: boolean
@@ -704,6 +1033,8 @@ export function AppLayout(props: LayoutProps) {
 function Shell({
   children,
   menus,
+  accountPages,
+  username,
   tabs,
   english,
   dark,
@@ -711,7 +1042,10 @@ function Shell({
   toggleTheme,
   toggleLanguage,
 }: LayoutProps) {
-  const { headerFixed, scrollMode, mode, collapsed, mobile } = usePreferences()
+  const { headerFixed, scrollMode, mode, collapsed, mobile, showSearch, showLanguage } =
+    usePreferences()
+  const [contentFull, setContentFull] = useState(false)
+  const account = useRef<HTMLDivElement>(null)
 
   const pathname = useLocation({ select: (location) => routePath(location.pathname) })
   const navigate = useNavigate()
@@ -741,14 +1075,18 @@ function Shell({
     else void navigate({ to })
   }
   const navigation = { menus, branch, config, select, english }
+  const pages = [...menus, ...accountPages]
   const openTabs = [...new Set(['/home', ...tabs, pathname])]
-    .map((path) =>
-      path === '/profile'
-        ? { key: 'profile', path, label: english ? 'Profile' : '个人资料' }
-        : resolveMenuPath(menus, path).at(-1),
-    )
+    .map((path) => resolveMenuPath(pages, path).at(-1))
     .filter((item): item is MenuItem => !!item && !item.children && !item.meta?.href)
   const themeLabel = english ? 'Toggle theme' : '切换明暗主题'
+  const contentLabel = contentFull
+    ? english
+      ? 'Exit content fullscreen'
+      : '退出内容全屏'
+    : english
+      ? 'Content fullscreen'
+      : '内容全屏'
 
   return (
     <TooltipProvider delayDuration={100}>
@@ -759,6 +1097,7 @@ function Shell({
         data-mode={config.mode}
         data-direction={config.direction}
         data-mobile={mobile}
+        data-content-full={contentFull}
         data-collapsed={collapsed}
         data-header-fixed={scroll.headerFixed}
         data-scroll-mode={scroll.scrollMode}
@@ -769,18 +1108,33 @@ function Shell({
           {config.showLogo && <Logo english={english} />}
           {config.showMenuToggler && <CollapseButton english={english} />}
           {config.showMenu && <HeaderMenu {...navigation} />}
-          {!mobile && !config.showMenu && <Crumbs menus={menus} pathname={pathname} />}
-          <div className="ml-auto flex shrink-0 items-center">
-            {!mobile && <FullscreenButton english={english} />}
+          {!mobile && !config.showMenu && <Crumbs menus={pages} pathname={pathname} />}
+          <div
+            className="shell-actions ml-auto flex shrink-0 items-center"
+            data-testid="layout-header-actions"
+          >
+            {showSearch && (
+              <MenuSearch menus={menus} select={select} english={english} mobile={mobile} />
+            )}
+            {!mobile && (
+              <span className="inline-flex" data-testid="layout-browser-fullscreen-toggle">
+                <BrowserFullscreenButton english={english} />
+              </span>
+            )}
+            {showLanguage && (
+              <Button
+                variant="ghost"
+                size="icon"
+                data-testid="layout-language-toggle"
+                onClick={toggleLanguage}
+                title={english ? '中文' : 'English'}
+                aria-label={english ? '中文' : 'English'}
+              >
+                <Languages />
+              </Button>
+            )}
             <Button
-              variant="ghost"
-              size="icon"
-              onClick={toggleLanguage}
-              aria-label={english ? '中文' : 'English'}
-            >
-              <Languages />
-            </Button>
-            <Button
+              data-testid="layout-theme-toggle"
               variant="ghost"
               size="icon"
               onClick={toggleTheme}
@@ -790,7 +1144,23 @@ function Shell({
             >
               {dark ? <Sun /> : <Moon />}
             </Button>
-            {logout}
+            <ThemeSettings english={english} />
+            <UserMenu
+              username={username}
+              english={english}
+              onLogout={() => {
+                const button = account.current?.querySelector<HTMLButtonElement>(
+                  '[data-testid="logout-button"]',
+                )
+                if (!button || button.disabled) {
+                  window.alert(
+                    english ? 'Log out is unavailable.' : '暂时无法退出登录，请稍后重试。',
+                  )
+                  return
+                }
+                button.click()
+              }}
+            />
           </div>
         </header>
         <div data-testid="layout-tabs" className="shell-tabs">
@@ -813,13 +1183,24 @@ function Shell({
                 </Link>
               )
             })}
-            {!branch.length && (
+            {!openTabs.some((item) => item.path === pathname) && (
               <span className="shell-tab" data-active="true">
                 {pathname.slice(1)}
               </span>
             )}
           </nav>
           {!mobile && <LayoutControls mode={config.mode} english={english} />}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            data-testid="layout-content-fullscreen-toggle"
+            aria-label={contentLabel}
+            aria-pressed={contentFull}
+            title={contentLabel}
+            onClick={() => setContentFull((full) => !full)}
+          >
+            {contentFull ? <Minimize /> : <Fullscreen />}
+          </Button>
         </div>
         <div className="shell-body" key={pathname}>
           <main data-testid="layout-content" className="shell-content min-w-0 flex-1 p-4">
@@ -827,9 +1208,12 @@ function Shell({
           </main>
           <footer
             data-testid="layout-footer"
-            className="grid h-12 shrink-0 place-items-center bg-card text-sm text-muted-foreground"
+            className="flex min-h-12 shrink-0 flex-wrap items-center justify-center gap-x-6 bg-card px-3 py-1 text-sm text-muted-foreground"
           >
-            Copyright MIT © 2021 Soybean
+            <span>Copyright MIT © 2021 Soybean</span>
+            <div ref={account} className="flex items-center gap-3 text-foreground">
+              {logout}
+            </div>
           </footer>
         </div>
       </div>
