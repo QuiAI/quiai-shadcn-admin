@@ -6,6 +6,7 @@ import {
   createRouter,
   lazyRouteComponent,
   redirect,
+  useLocation,
 } from '@tanstack/react-router'
 import { z } from 'zod'
 import { AboutPage } from '@/features/about/page'
@@ -14,6 +15,7 @@ import { rootPath, serviceError } from '@/features/error/constants'
 import { NotFoundPage } from '@/features/error/not-found'
 import { ErrorPage } from '@/features/error/page'
 import { ServiceErrorPage } from '@/features/error/service-error'
+import { FunctionRequestPage } from '@/features/function/page'
 import { HomePage } from '@/features/home/page'
 import { ProfilePage } from '@/features/home/profile'
 import {
@@ -25,6 +27,7 @@ import {
 } from '@/features/layout/logic'
 import { AppLayout } from '@/features/layout/page'
 import {
+  clearSession,
   demoAccounts,
   loginViews,
   passwordPath,
@@ -43,6 +46,8 @@ const rootRoute = createRootRoute({ component: Outlet })
 const pluginPath = '/plugin'
 const barcodePath = '/plugin/barcode'
 const copyPath = '/plugin/copy'
+const functionPath = '/function'
+const requestPath = '/function/request'
 
 function applicationMenus(english: boolean) {
   const menus = baseMenus(english).map((menu) => {
@@ -65,6 +70,18 @@ function applicationMenus(english: boolean) {
       children: [
         { key: 'plugin_barcode', path: barcodePath, label: english ? 'Barcode' : '条形码' },
         { key: 'plugin_copy', path: copyPath, label: english ? 'Clipboard' : '剪贴板' },
+      ],
+    },
+    {
+      key: 'function',
+      path: functionPath,
+      label: english ? 'System functions' : '系统功能',
+      children: [
+        {
+          key: 'function_request',
+          path: requestPath,
+          label: english ? 'Request errors' : '请求异常',
+        },
       ],
     },
   ]
@@ -286,6 +303,32 @@ const copyRoute = createRoute({
   component: CopyPage,
 })
 
+const functionRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: functionPath,
+  beforeLoad: ({ location }) => {
+    throw redirect({ to: requestPath, search: location.search, hash: location.hash, replace: true })
+  },
+})
+
+const requestRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: requestPath,
+  onEnter: rememberTab,
+  component: function RequestDemo() {
+    const userId = useLoginStore((state) => state.profile?.userId)
+    const search = useLocation({ select: (location) => location.searchStr })
+    // main.tsx observes session removal and owns cache cleanup and the login redirect.
+    return (
+      <FunctionRequestPage
+        key={JSON.stringify([userId, search])}
+        search={search}
+        onLogout={clearSession}
+      />
+    )
+  },
+})
+
 const profileRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: protectedPaths.profile,
@@ -440,6 +483,8 @@ const routeTree = rootRoute.addChildren([
     pluginRoute,
     barcodeRoute,
     copyRoute,
+    functionRoute,
+    requestRoute,
     profileRoute,
     userCenterRoute,
     manageRoute,
