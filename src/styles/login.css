@@ -125,6 +125,18 @@
   line-height: 1.25;
 }
 
+.login-field {
+  /* A 40px input and a 24px feedback slot, even before validation. */
+  min-height: 64px;
+}
+
+.login-feedback {
+  padding-block: 4px;
+  color: var(--color-destructive);
+  font-size: 12px;
+  line-height: 16px;
+}
+
 .login-field-icon {
   position: absolute;
   top: 11px;

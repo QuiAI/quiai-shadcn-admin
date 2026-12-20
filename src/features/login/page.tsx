@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
-import { Link, Outlet, useRouteContext, useRouter, useSearch } from '@tanstack/react-router'
+import { Link, Outlet, useRouter, useSearch } from '@tanstack/react-router'
 import {
   Crown,
   Eye,
@@ -43,12 +43,16 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import {
+  LoginRequestError,
+  checkTabClear,
   clearSession,
+  defaultAccount,
   demoAccounts,
   login,
   loginSchema,
   loginViews,
   passwordPath,
+  redirectFromLogin,
   useLoginStore,
   type Credentials,
 } from './logic'
@@ -65,7 +69,7 @@ function LoginTools() {
   const languageLabel = english ? 'Language' : '切换语言'
 
   return (
-    <div className="flex items-center">
+    <div className="flex w-9 flex-col items-center sm:w-12">
       <Button
         data-testid="login-theme-toggle"
         variant="ghost"
@@ -107,13 +111,13 @@ export function LoginShell() {
   const { dark, english } = useLoginStore()
   return (
     <main
-      data-testid="login-background"
+      data-testid="login-page"
       data-theme={dark ? 'dark' : 'light'}
       className="soybean-ui login-background relative isolate flex min-h-dvh items-center justify-center px-3 py-6"
     >
       <div className="login-waves" aria-hidden="true" />
-      <Card data-testid="login-card" className="login-card min-w-0 gap-6 border-0">
-        <CardHeader data-testid="login-card-header" className="flex items-center justify-between">
+      <Card data-testid="login-card" className="login-card min-w-0 gap-8 border-0 py-8">
+        <CardHeader data-testid="login-header" className="flex items-center justify-between">
           <span data-testid="login-logo" className="soybean-logo">
             <Sprout className="size-3/4" aria-hidden="true" />
           </span>
@@ -137,7 +141,7 @@ export function LoginEntry({ view }: { view: LoginView }) {
   const search = useSearch({ from: '/login' })
   return (
     <>
-      <h2 data-testid="login-subtitle" className="mb-5 text-lg font-semibold">
+      <h2 data-testid="login-subtitle" className="mb-4 text-lg font-semibold">
         {english ? view.en : view.zh}
       </h2>
       {'hint' in view ? (
@@ -146,7 +150,7 @@ export function LoginEntry({ view }: { view: LoginView }) {
             {english ? view.hintEn : view.hint}
           </p>
           <Button asChild className="h-10 w-full rounded-full">
-            <Link data-testid="login-pwd-login" to={passwordPath} search={search}>
+            <Link data-testid="login-back-pwd" to={passwordPath} search={search}>
               {english ? 'Back to password login' : '返回密码登录'}
             </Link>
           </Button>
@@ -174,7 +178,6 @@ function PasswordLogin() {
   const [remember, setRemember] = useState(Boolean(username))
   const [visible, setVisible] = useState(false)
   const search = useSearch({ from: '/login' })
-  const { destination } = useRouteContext({ from: '/login' })
   const router = useRouter()
   const queryClient = useQueryClient()
   const {
@@ -182,28 +185,34 @@ function PasswordLogin() {
     reset,
     handleSubmit,
     setError,
+    clearErrors,
     formState: { errors, isSubmitting },
   } = useForm<Credentials>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { username, password: '' },
+    defaultValues: {
+      username: username || defaultAccount.username,
+      password: username ? '' : defaultAccount.password,
+    },
   })
 
   const submit = handleSubmit(async (credentials) => {
     let result
     try {
-      result = await login(credentials, remember, destination)
-    } catch {
-      setError('root', { type: 'network' })
+      result = await login.startSession(credentials, remember, (lastLoginUserId, userId) => {
+        if (!checkTabClear(lastLoginUserId, userId)) return false
+        queryClient.clear()
+        router.clearCache()
+        return true
+      })
+    } catch (error) {
+      setError('root', { type: error instanceof LoginRequestError ? 'auth' : 'profile' })
       return
     }
     if (!result) {
       setError('root', { type: 'credentials' })
       return
     }
-    if (result.switched) {
-      queryClient.clear()
-      router.clearCache()
-    }
+    const destination = redirectFromLogin(result.lastLoginUserId, result.userId, search.redirect)
     toast.success(
       <span data-testid="login-welcome">
         {english ? 'Welcome back, ' : '欢迎回来，'}
@@ -211,7 +220,7 @@ function PasswordLogin() {
       </span>,
       { id: 'login-welcome' },
     )
-    await router.navigate({ href: result.destination, replace: true })
+    await router.navigate({ href: destination, replace: true })
   })
 
   const usernameHint = english ? 'Enter your username' : '请输入用户名'
@@ -219,13 +228,22 @@ function PasswordLogin() {
   const { reset: resetView, code, register: registerView } = loginViews
 
   return (
-    <form data-testid="login-form" noValidate onSubmit={submit} className="space-y-5">
-      <div>
+    <form
+      data-testid="login-form"
+      className="flex flex-col"
+      noValidate
+      onSubmit={submit}
+      onInput={() => {
+        if (errors.root) clearErrors('root')
+      }}
+    >
+      <div className="login-field">
         <div className="relative">
           <UserRound aria-hidden="true" className="login-field-icon" />
           <Input
             {...register('username')}
             data-testid="login-username"
+            readOnly={isSubmitting}
             autoComplete="username"
             aria-label={english ? 'Username' : '用户名'}
             placeholder={usernameHint}
@@ -239,22 +257,23 @@ function PasswordLogin() {
             id="username-error"
             data-testid="login-username-error"
             role="alert"
-            className="mt-1 text-sm text-destructive"
+            className="login-feedback"
           >
             {english
               ? errors.username.type === 'too_small'
                 ? usernameHint
-                : 'Use 4–16 Chinese characters, letters, digits, underscores or hyphens.'
+                : 'Use 4–16 Chinese characters, letters, digits, _ or -.'
               : errors.username.message}
           </p>
         )}
       </div>
-      <div>
+      <div className="login-field">
         <div className="relative">
           <LockKeyhole aria-hidden="true" className="login-field-icon" />
           <Input
             {...register('password')}
             data-testid="login-password"
+            readOnly={isSubmitting}
             type={visible ? 'text' : 'password'}
             autoComplete="current-password"
             aria-label={english ? 'Password' : '密码'}
@@ -289,7 +308,7 @@ function PasswordLogin() {
             id="password-error"
             data-testid="login-password-error"
             role="alert"
-            className="mt-1 text-sm text-destructive"
+            className="login-feedback"
           >
             {english
               ? errors.password.type === 'too_small'
@@ -298,11 +317,30 @@ function PasswordLogin() {
               : errors.password.message}
           </p>
         )}
+        {errors.root && errors.root.type !== 'profile' && (
+          <p role="alert" data-testid="login-auth-error" className="login-feedback">
+            {errors.root.type === 'credentials'
+              ? english
+                ? 'Incorrect username or password'
+                : '用户名或密码错误'
+              : english
+                ? 'Unable to sign in. Please try again.'
+                : '登录失败，请稍后重试'}
+          </p>
+        )}
+        {errors.root?.type === 'profile' && (
+          <p role="alert" data-testid="login-profile-error" className="login-feedback">
+            {english
+              ? 'Could not load your profile. Please try again.'
+              : '获取用户资料失败，请重新登录'}
+          </p>
+        )}
       </div>
       <div className="flex items-center justify-between">
         <Label className="cursor-pointer font-normal">
           <Checkbox
             data-testid="login-remember-me"
+            disabled={isSubmitting}
             checked={remember}
             onCheckedChange={(value) => setRemember(value === true)}
             className="border-muted-foreground"
@@ -311,6 +349,7 @@ function PasswordLogin() {
         </Label>
         <Link
           data-testid="login-reset-pwd"
+          disabled={isSubmitting}
           to={`/login/${resetView.path}`}
           search={search}
           className="rounded-sm text-sm text-primary underline-offset-4 hover:underline focus-visible:ring-2"
@@ -318,33 +357,27 @@ function PasswordLogin() {
           {english ? 'Forgot password?' : '忘记密码？'}
         </Link>
       </div>
-      {errors.root && (
-        <p role="alert" data-testid="login-error" className="text-sm text-destructive">
-          {errors.root.type === 'credentials'
-            ? english
-              ? 'Incorrect username or password'
-              : '用户名或密码错误'
-            : english
-              ? 'Unable to sign in. Please try again.'
-              : '登录失败，请稍后重试'}
-        </p>
-      )}
       <Button
         data-testid="login-submit"
         type="submit"
-        className="h-10 w-full rounded-full text-base font-medium"
+        className="mt-6 h-10 w-full rounded-full text-base font-medium"
         disabled={isSubmitting}
       >
         {isSubmitting && <LoaderCircle className="motion-safe:animate-spin" />}
         {english ? 'Sign in' : '确认'}
       </Button>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="mt-6 grid grid-cols-2 gap-4">
         <Button
           asChild
           variant="outline"
           className="rounded-full border-border shadow-none dark:bg-transparent"
         >
-          <Link data-testid="login-code-login" to={`/login/${code.path}`} search={search}>
+          <Link
+            data-testid="login-code-login"
+            disabled={isSubmitting}
+            to={`/login/${code.path}`}
+            search={search}
+          >
             {english ? code.en : code.zh}
           </Link>
         </Button>
@@ -353,19 +386,24 @@ function PasswordLogin() {
           variant="outline"
           className="rounded-full border-border shadow-none dark:bg-transparent"
         >
-          <Link data-testid="login-register" to={`/login/${registerView.path}`} search={search}>
+          <Link
+            data-testid="login-register"
+            disabled={isSubmitting}
+            to={`/login/${registerView.path}`}
+            search={search}
+          >
             {english ? registerView.en : registerView.zh}
           </Link>
         </Button>
       </div>
-      <div data-testid="login-other-accounts" className="flex items-center gap-3">
+      <div data-testid="login-other-accounts" className="mt-6 flex items-center gap-3">
         <Separator className="flex-1" />
         <span className="text-sm text-muted-foreground">
           {english ? 'Other accounts' : '其他账号登录'}
         </span>
         <Separator className="flex-1" />
       </div>
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+      <div className="mt-6 grid grid-cols-3 gap-2 sm:gap-3">
         {demoAccounts.map(({ role, username, password }) => {
           const { Icon, zh, en, testId } = roleLabels[role]
           return (

@@ -1,11 +1,8 @@
 import { HttpResponse, http } from 'msw'
-import { demoAccounts, loginSchema, roleCodes } from '@/features/login/logic'
+import { defaultAccount, demoAccounts, loginSchema, roleCodes } from '@/features/login/logic'
 import type { PermissionCode } from '@/sdk'
 
-const accounts = [
-  { userId: 'soybean', role: 'super-admin', username: 'Soybean', password: '123456' },
-  ...demoAccounts,
-] as const
+const accounts = [defaultAccount, ...demoAccounts]
 const permissions: Record<(typeof accounts)[number]['role'], PermissionCode[]> = {
   'super-admin': ['admin:all'],
   admin: ['order:read', 'order:write'],

@@ -29,6 +29,8 @@ export const loginViews = {
 } as const
 
 export const passwordPath = `/login/${loginViews.password.path}` as const
+export const protectedPaths = { home: '/home', profile: '/profile' } as const
+const redirectPaths = new Set<string>(Object.values(protectedPaths))
 
 export function resolveLoginRedirect(value?: string): string {
   if (
@@ -37,35 +39,42 @@ export function resolveLoginRedirect(value?: string): string {
     value.startsWith('//') ||
     value.includes('\\')
   ) {
-    return '/home'
+    return protectedPaths.home
   }
 
   try {
     const url = new URL(value, 'https://localhost')
-    const path = decodeURIComponent(url.pathname)
-    if (
-      url.origin !== 'https://localhost' ||
-      path === '/' ||
-      path.startsWith('//') ||
-      path.includes('\\') ||
-      /^\/login(?:[/?#]|$)/i.test(path)
-    ) {
-      return '/home'
+    const path = url.pathname.replace(/\/$/, '')
+    if (url.origin !== 'https://localhost' || !redirectPaths.has(path)) {
+      return protectedPaths.home
     }
     return url.pathname + url.search + url.hash
   } catch {
-    return '/home'
+    return protectedPaths.home
   }
+}
+
+export function checkTabClear(lastLoginUserId: string | null | undefined, userId: string): boolean {
+  return !lastLoginUserId || lastLoginUserId !== userId
+}
+
+function loginDestination(switched: boolean, redirect?: string) {
+  return switched ? protectedPaths.home : resolveLoginRedirect(redirect)
+}
+
+export function redirectFromLogin(
+  lastLoginUserId: string | null | undefined,
+  userId: string,
+  redirect?: string,
+): string {
+  return loginDestination(checkTabClear(lastLoginUserId, userId), redirect)
 }
 
 export const loginSchema = z.object({
   username: z
     .string()
     .min(1, '请输入用户名')
-    .regex(
-      /^[\u4E00-\u9FA5a-zA-Z0-9_-]{4,16}$/,
-      '用户名须为 4–16 位中文、字母、数字、下划线或短横线',
-    ),
+    .regex(/^[\u4E00-\u9FA5a-zA-Z0-9_-]{4,16}$/, '请输入 4–16 位中文、字母、数字、下划线或短横线'),
   password: z
     .string()
     .min(1, '请输入密码')
@@ -73,6 +82,13 @@ export const loginSchema = z.object({
 })
 
 export type Credentials = z.infer<typeof loginSchema>
+
+export const defaultAccount = {
+  userId: 'soybean',
+  role: 'super-admin',
+  username: 'Soybean',
+  password: '123456',
+} as const
 
 export const demoAccounts = [
   { userId: 'super', role: 'super-admin', username: 'Super', password: '123456' },
@@ -152,20 +168,21 @@ export function clearSession() {
   useLoginStore.setState({ profile: null })
 }
 
-async function loadSession(token: string) {
+async function loadSession(token: string, shouldClearTabs: typeof checkTabClear) {
+  // Keep the new token out of persistent storage until the profile is valid.
   const { data } = await fetchClient.GET('/api/v1/auth/me', {
     headers: { Authorization: `Bearer ${token}` },
   })
   const profile = profileSchema.parse(data)
-  const { previousUserId } = useLoginStore.getState()
-  const switched = Boolean(previousUserId && previousUserId !== profile.userId)
+  const { previousUserId: lastLoginUserId } = useLoginStore.getState()
+  const switched = shouldClearTabs(lastLoginUserId, profile.userId)
   useLoginStore.setState({
     profile,
     previousUserId: profile.userId,
     ...(switched && { tabs: [], username: '' }),
   })
   useAuthStore.getState().setSession(token, profile.permissions)
-  return { username: profile.username, switched }
+  return { lastLoginUserId, userId: profile.userId, username: profile.username, switched }
 }
 
 export async function restoreSession() {
@@ -182,23 +199,48 @@ export async function restoreSession() {
       clearSession()
       return
     }
-    await loadSession(token)
+    await loadSession(token, checkTabClear)
   } catch {
     clearSession()
   }
 }
 
+export class LoginRequestError extends Error {}
+
 export async function login(credentials: Credentials, remember: boolean, redirect?: string) {
-  const { data, response } = await fetchClient.POST('/api/v1/auth/login', { body: credentials })
-  if (response.status === 401) return null
-  if (!data?.token?.trim()) throw new Error('未获取到登录凭证')
-  const storage = remember ? rememberedStorage : tabStorage
-  if (storage) useAuthStore.persist?.setOptions({ storage })
-  const { switched, username } = await loadSession(data.token)
-  useLoginStore.setState({ username: remember ? username : '' })
-  return {
-    username,
-    switched,
-    destination: switched ? '/home' : resolveLoginRedirect(redirect),
+  const session = await login.startSession(credentials, remember, checkTabClear)
+  if (!session) return null
+  const { username, switched } = session
+  return { destination: loginDestination(switched, redirect), switched, username }
+}
+
+// The page clears query and router caches before the new session becomes visible.
+login.startSession = async function (
+  credentials: Credentials,
+  remember: boolean,
+  shouldClearTabs: typeof checkTabClear,
+) {
+  let token: string
+  try {
+    const { data, response } = await fetchClient.POST('/api/v1/auth/login', { body: credentials })
+    if (response.status === 401) {
+      clearSession()
+      return null
+    }
+    token = z.string().trim().min(1).parse(data?.token)
+  } catch (cause) {
+    clearSession()
+    throw new LoginRequestError('登录请求失败', { cause })
+  }
+
+  try {
+    const storage = remember ? rememberedStorage : tabStorage
+    if (storage) useAuthStore.persist?.setOptions({ storage })
+    const session = await loadSession(token, shouldClearTabs)
+    useLoginStore.setState({ username: remember ? session.username : '' })
+    return session
+  } catch (error) {
+    clearSession()
+    throw error
   }
 }

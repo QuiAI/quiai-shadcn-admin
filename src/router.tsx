@@ -7,10 +7,12 @@ import {
   redirect,
 } from '@tanstack/react-router'
 import { z } from 'zod'
-import { HomePage } from '@/features/home/page'
+import { AccountShell, HomePage } from '@/features/home/page'
+import { ProfilePage } from '@/features/home/profile'
 import {
   loginViews,
   passwordPath,
+  protectedPaths,
   resolveLoginRedirect,
   roleCodes,
   useLoginStore,
@@ -24,22 +26,14 @@ function authenticated() {
   return Boolean(useAuthStore.getState().token?.trim() && useLoginStore.getState().profile)
 }
 
-function registeredDestination(value?: string): string {
-  const target = resolveLoginRedirect(value)
-  const path = new URL(target, 'https://localhost').pathname.replace(/\/$/, '') || '/'
-  return Object.hasOwn(router.routesByPath, path) ? target : '/home'
-}
-
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/login',
   validateSearch: z.object({ redirect: z.string().optional().catch(undefined) }),
   beforeLoad: ({ search }) => {
-    const destination = registeredDestination(search.redirect)
     if (authenticated()) {
-      throw redirect({ href: destination, replace: true })
+      throw redirect({ href: resolveLoginRedirect(search.redirect), replace: true })
     }
-    return { destination }
   },
   component: LoginShell,
 })
@@ -68,9 +62,9 @@ const indexRoute = createRoute({
   },
 })
 
-const homeRoute = createRoute({
+const protectedRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/home',
+  id: 'authenticated',
   beforeLoad: ({ location }) => {
     if (!authenticated()) {
       throw redirect({
@@ -80,10 +74,26 @@ const homeRoute = createRoute({
       })
     }
   },
-  onEnter: ({ pathname }) => {
-    const { tabs } = useLoginStore.getState()
-    if (!tabs.includes(pathname)) useLoginStore.setState({ tabs: [...tabs, pathname] })
+  component: function ProtectedLayout() {
+    const { profile, english } = useLoginStore()
+    if (!profile) return null
+    return (
+      <AccountShell english={english} logout={<Logout />}>
+        <Outlet />
+      </AccountShell>
+    )
   },
+})
+
+function trackTab({ pathname }: { pathname: string }) {
+  const { tabs } = useLoginStore.getState()
+  if (!tabs.includes(pathname)) useLoginStore.setState({ tabs: [...tabs, pathname] })
+}
+
+const homeRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: protectedPaths.home,
+  onEnter: trackTab,
   component: function Home() {
     const { profile, english } = useLoginStore()
     if (!profile) return null
@@ -94,16 +104,32 @@ const homeRoute = createRoute({
         roles={profile.roles ?? [roleCodes[profile.role]]}
         role={english ? role.en : role.zh}
         english={english}
-      >
-        <Logout />
-      </HomePage>
+      />
+    )
+  },
+})
+
+const profileRoute = createRoute({
+  getParentRoute: () => protectedRoute,
+  path: protectedPaths.profile,
+  onEnter: trackTab,
+  component: function Profile() {
+    const { profile, english } = useLoginStore()
+    if (!profile) return null
+    return (
+      <ProfilePage
+        userId={profile.userId}
+        userName={profile.username}
+        roles={profile.roles ?? [roleCodes[profile.role]]}
+        english={english}
+      />
     )
   },
 })
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
-  homeRoute,
+  protectedRoute.addChildren([homeRoute, profileRoute]),
   loginRoute.addChildren([loginIndexRoute, ...loginRoutes]),
 ])
 
