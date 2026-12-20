@@ -307,7 +307,10 @@ function MenuList({
             )}
           </Button>
         )
-        if (group && !selectGroup) {
+        // A collapsed primary rail still previews children on hover. After a
+        // click the header owns them, so do not show a second copy.
+        const previewOnRail = compact && !previewGroup && headerGroup !== item.key
+        if (group && (!selectGroup || previewOnRail)) {
           if (view !== 'tree') {
             return (
               <Popup
