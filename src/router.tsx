@@ -1,3 +1,4 @@
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import {
   Outlet,
   createHashHistory,
@@ -8,6 +9,8 @@ import {
   redirect,
   useLocation,
 } from '@tanstack/react-router'
+import type { Middleware } from 'openapi-fetch'
+import { useMemo } from 'react'
 import { z } from 'zod'
 import { AboutPage } from '@/features/about/page'
 import { CopyPage } from '@/features/copy/page'
@@ -15,7 +18,16 @@ import { rootPath, serviceError } from '@/features/error/constants'
 import { NotFoundPage } from '@/features/error/not-found'
 import { ErrorPage } from '@/features/error/page'
 import { ServiceErrorPage } from '@/features/error/service-error'
-import { FunctionRequestPage } from '@/features/function/page'
+import { AdminPage } from '@/features/function/admin-page'
+import {
+  canAccessPath,
+  canSwitchRole,
+  filterAuthorizedMenus,
+  filterAuthorizedTabs,
+  type Role,
+} from '@/features/function/logic'
+import { FunctionRequestPage, MenuCategoryPage, ToggleAuthPage } from '@/features/function/page'
+import { SuperPage } from '@/features/function/super-page'
 import { HomePage } from '@/features/home/page'
 import { ProfilePage } from '@/features/home/profile'
 import {
@@ -40,7 +52,7 @@ import { LoginShell, LoginEntry, Logout, roleLabels } from '@/features/login/pag
 import { MenuPage } from '@/features/manage/menu/page'
 import { ManagePage } from '@/features/manage/page'
 import { RolePage } from '@/features/manage/role/page'
-import { useAuthStore } from '@/sdk'
+import { fetchClient, useAuthStore } from '@/sdk'
 
 const rootRoute = createRootRoute({ component: Outlet })
 const pluginPath = '/plugin'
@@ -48,6 +60,16 @@ const barcodePath = '/plugin/barcode'
 const copyPath = '/plugin/copy'
 const functionPath = '/function'
 const requestPath = '/function/request'
+const toggleAuthPath = '/function/toggle-auth'
+const superPagePath = '/function/super-page'
+const adminPagePath = '/function/admin-page'
+// These reference menu categories participate in the authorization demo.
+// Their individual examples will be registered by the corresponding features.
+const menuCategories = [
+  { key: 'alova', path: '/alova', zh: 'alova示例', en: 'Alova examples' },
+  { key: 'pro-naive', path: '/pro-naive', zh: 'Pro Naive UI 示例', en: 'Pro Naive UI examples' },
+  { key: 'multi-menu', path: '/multi-menu', zh: '多级菜单', en: 'Multi-level menu' },
+] as const
 
 function applicationMenus(english: boolean) {
   const menus = baseMenus(english).map((menu) => {
@@ -64,6 +86,35 @@ function applicationMenus(english: boolean) {
   return [
     ...menus,
     {
+      key: 'function',
+      path: functionPath,
+      label: english ? 'System functions' : '系统功能',
+      children: [
+        {
+          key: 'function_toggle-auth',
+          path: toggleAuthPath,
+          label: english ? 'Toggle auth' : '切换权限',
+        },
+        {
+          key: 'function_super-page',
+          path: superPagePath,
+          label: english ? 'Super admin visible' : '超级管理员可见',
+          roles: ['R_SUPER'],
+        },
+        {
+          key: 'function_admin-page',
+          path: adminPagePath,
+          label: english ? 'Admin visible' : '管理员可见',
+          roles: ['R_SUPER', 'R_ADMIN'],
+        },
+        {
+          key: 'function_request',
+          path: requestPath,
+          label: english ? 'Request errors' : '请求异常',
+        },
+      ],
+    },
+    {
       key: 'plugin',
       path: pluginPath,
       label: english ? 'Plugins' : '插件示例',
@@ -72,23 +123,27 @@ function applicationMenus(english: boolean) {
         { key: 'plugin_copy', path: copyPath, label: english ? 'Clipboard' : '剪贴板' },
       ],
     },
-    {
-      key: 'function',
-      path: functionPath,
-      label: english ? 'System functions' : '系统功能',
-      children: [
-        {
-          key: 'function_request',
-          path: requestPath,
-          label: english ? 'Request errors' : '请求异常',
-        },
-      ],
-    },
+    ...menuCategories.map(({ key, path, zh, en }) => ({
+      key,
+      path,
+      label: english ? en : zh,
+    })),
   ]
 }
 
-function profileRoles(profile: ReturnType<typeof useLoginStore.getState>['profile']) {
+type Profile = ReturnType<typeof useLoginStore.getState>['profile']
+
+function profileRoles(profile: Profile) {
   return profile ? (profile.roles ?? [roleCodes[profile.role]]) : []
+}
+
+function profileRole(profile: Profile): Role | null {
+  return profile ? roleCodes[profile.role] : null
+}
+
+function authorizedMenus(english: boolean, role: Role | null) {
+  if (!role) return []
+  return filterAuthorizedMenus(filterMenuByRoles(applicationMenus(english), [role]), role)
 }
 
 const userCenterPath = '/user-center'
@@ -102,12 +157,24 @@ function accountPages(english: boolean) {
 
 function navigation(pathname: string) {
   const { profile } = useLoginStore.getState()
-  return resolveNavigation({
+  const role = profileRole(profile)
+  const authenticated = Boolean(useAuthStore.getState().token?.trim() && role)
+  const result = resolveNavigation({
     pathname,
-    authenticated: Boolean(useAuthStore.getState().token?.trim() && profile),
-    roles: profileRoles(profile),
-    menus: [...applicationMenus(false), ...accountPages(false)],
+    authenticated,
+    roles: role ? [role] : [],
+    menus: [...authorizedMenus(false, role), ...accountPages(false)],
   })
+  // A registered menu hidden by authorization is forbidden; an unknown path is missing.
+  if (
+    authenticated &&
+    result.type === 'redirect' &&
+    result.to === '/404' &&
+    resolveMenuPath(applicationMenus(false), pathname).length
+  ) {
+    return { type: 'redirect', to: '/403' } as const
+  }
+  return result
 }
 
 const aboutPath = '/about'
@@ -167,8 +234,9 @@ const indexRoute = createRoute({
 function useIdentity() {
   const { profile, english, tabs, dark } = useLoginStore()
   const roles = profileRoles(profile)
-  const menus = filterMenuByRoles(applicationMenus(english), roles)
-  return { profile, english, roles, tabs, dark, menus }
+  const role = profileRole(profile)
+  const menus = useMemo(() => authorizedMenus(english, role), [english, role])
+  return { profile, english, roles, role, tabs: filterAuthorizedTabs(tabs, role), dark, menus }
 }
 
 const layoutRoute = createRoute({
@@ -205,6 +273,7 @@ const layoutRoute = createRoute({
     if (!profile) return null
     return (
       <AppLayout
+        key={JSON.stringify([profile.userId, profile.role])}
         menus={menus}
         accountPages={accountPages(english)}
         username={profile.username}
@@ -223,8 +292,14 @@ const layoutRoute = createRoute({
 
 function rememberTab({ pathname }: { pathname: string }) {
   const path = routePath(pathname)
-  const { tabs } = useLoginStore.getState()
-  if (!tabs.includes(path)) useLoginStore.setState({ tabs: [...tabs, path] })
+  const { tabs, profile } = useLoginStore.getState()
+  const role = profileRole(profile)
+  if (!canAccessPath(path, role)) return
+  const authorizedTabs = filterAuthorizedTabs(tabs, role)
+  if (!authorizedTabs.includes(path)) authorizedTabs.push(path)
+  if (authorizedTabs.length !== tabs.length || !tabs.includes(path)) {
+    useLoginStore.setState({ tabs: authorizedTabs })
+  }
 }
 
 const homeRoute = createRoute({
@@ -303,11 +378,129 @@ const copyRoute = createRoute({
   component: CopyPage,
 })
 
+// This middleware runs after the SDK's default auth middleware and before the
+// mock transport. Only the switch profile request supplies the temporary header.
+const switchAuthorization = 'X-Switch-Authorization'
+const switchRequests = new WeakSet<Request>()
+const requestIdentities = new WeakMap<Request, { profile: Profile; token: string | null }>()
+const identityMiddleware: Middleware = {
+  onRequest({ request, schemaPath }) {
+    const { profile } = useLoginStore.getState()
+    const { token } = useAuthStore.getState()
+    const authorization = request.headers.get(switchAuthorization)
+    // Login and profile probes belong to a candidate account, not the active session.
+    if (schemaPath === '/api/v1/auth/login' || authorization) switchRequests.add(request)
+    if (schemaPath === '/api/v1/auth/me' && authorization) {
+      request.headers.set('Authorization', authorization)
+      request.headers.delete(switchAuthorization)
+    }
+    // Auth endpoints may use a new bearer token while validating a candidate account.
+    if (
+      schemaPath !== '/api/v1/auth/login' &&
+      schemaPath !== '/api/v1/auth/me' &&
+      request.headers.get('Authorization') !== (token ? `Bearer ${token}` : null)
+    ) {
+      throw new Error('The request belongs to a previous session.')
+    }
+    requestIdentities.set(request, { profile, token })
+  },
+  onResponse({ request, response }) {
+    const identity = requestIdentities.get(request)
+    const { token } = useAuthStore.getState()
+    if (identity?.profile !== useLoginStore.getState().profile || identity?.token !== token) {
+      throw new Error('The request belongs to a previous session.')
+    }
+    // Expire only the session matched above, before the next middleware awaits.
+    // The SDK still handles its usual response notification and telemetry.
+    // A failed candidate probe must never expire the account that is still active.
+    if (response.status === 401 && token && !switchRequests.has(request)) {
+      useAuthStore.getState().clearSession()
+    }
+  },
+}
+fetchClient.use(identityMiddleware)
+import.meta.hot?.dispose(() => fetchClient.eject(identityMiddleware))
+
+const switchRequestMiddleware: Middleware = {
+  onResponse({ response }) {
+    // An unsuccessful attempted login must not expire the currently active account.
+    if (!response.ok) throw new Error('Account switch failed.')
+  },
+}
+
+const switchProfileSchema = z.object({
+  userId: z.string().trim().min(1),
+  username: z.string().trim().min(1),
+  role: z.enum(['super-admin', 'admin', 'user']),
+  roles: z.array(z.string().min(1)).min(1).optional(),
+  permissions: z.array(z.enum(['order:read', 'order:write', 'order:delete', 'admin:all'])),
+})
+
+async function switchAccount(target: Role, queryClient: QueryClient, isCurrent: () => boolean) {
+  const originalProfile = useLoginStore.getState().profile
+  const originalToken = useAuthStore.getState().token
+  const account = demoAccounts.find(({ role }) => roleCodes[role] === target)
+  if (!account || !originalToken || !canSwitchRole(profileRole(originalProfile), target, false))
+    return
+
+  const stillActive = () =>
+    isCurrent() &&
+    useLoginStore.getState().profile === originalProfile &&
+    useAuthStore.getState().token === originalToken
+
+  const loginResult = await fetchClient.POST('/api/v1/auth/login', {
+    body: { username: account.username, password: account.password },
+    middleware: [switchRequestMiddleware],
+  })
+  if (!stillActive()) return
+  if (!loginResult.response.ok) throw new Error('Account switch failed.')
+  const token = z.string().trim().min(1).parse(loginResult.data?.token)
+  const profileResult = await fetchClient.GET('/api/v1/auth/me', {
+    headers: { [switchAuthorization]: `Bearer ${token}` },
+    middleware: [switchRequestMiddleware],
+  })
+  if (!stillActive()) return
+  if (!profileResult.response.ok) throw new Error('Account switch failed.')
+  const profile = switchProfileSchema.parse(profileResult.data)
+  if (profileRole(profile) !== target) throw new Error('The account has an unexpected role.')
+
+  await queryClient.cancelQueries()
+  if (!stillActive()) return
+  // The mock transport can return directly from request middleware. Clear the old
+  // query instances as well, so late results cannot populate the new shell's cache.
+  queryClient.clear()
+  router.clearCache()
+  // Keep the previous storage mode and publish the validated identity together
+  // with a new tab set. Never reuse a login redirect during an account switch.
+  useAuthStore.getState().setSession(token, profile.permissions)
+  useLoginStore.setState((state) => ({
+    profile,
+    previousUserId: profile.userId,
+    username: state.username ? profile.username : '',
+    tabs: [protectedPaths.home, toggleAuthPath],
+  }))
+  await router.navigate({ to: toggleAuthPath, replace: true })
+  if (
+    !isCurrent() ||
+    useLoginStore.getState().profile !== profile ||
+    useAuthStore.getState().token !== token
+  ) {
+    return
+  }
+  await router.invalidate()
+  router.clearCache()
+}
+
 const functionRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: functionPath,
   beforeLoad: ({ location }) => {
-    throw redirect({ to: requestPath, search: location.search, hash: location.hash, replace: true })
+    throw redirect({
+      to: toggleAuthPath,
+      search: location.search,
+      hash: location.hash,
+      replace: true,
+    })
   },
 })
 
@@ -329,6 +522,57 @@ const requestRoute = createRoute({
   },
 })
 
+const toggleAuthRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: toggleAuthPath,
+  onEnter: rememberTab,
+  component: function ToggleAuth() {
+    const { role, profile, english } = useIdentity()
+    const queryClient = useQueryClient()
+    if (!role || !profile) return null
+    return (
+      <ToggleAuthPage
+        role={role}
+        username={profile.username}
+        english={english}
+        switchAccount={(target, isCurrent) => switchAccount(target, queryClient, isCurrent)}
+      />
+    )
+  },
+})
+
+const superPageRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: superPagePath,
+  onEnter: rememberTab,
+  component: function Super() {
+    const { role, english } = useIdentity()
+    return canAccessPath(superPagePath, role) ? <SuperPage english={english} /> : null
+  },
+})
+
+const adminPageRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: adminPagePath,
+  onEnter: rememberTab,
+  component: function Admin() {
+    const { role, english } = useIdentity()
+    return canAccessPath(adminPagePath, role) ? <AdminPage english={english} /> : null
+  },
+})
+
+const menuCategoryRoutes = menuCategories.map(({ path, zh, en }) =>
+  createRoute({
+    getParentRoute: () => layoutRoute,
+    path,
+    onEnter: rememberTab,
+    component: function Category() {
+      const english = useLoginStore((state) => state.english)
+      return <MenuCategoryPage title={english ? en : zh} english={english} />
+    },
+  }),
+)
+
 const profileRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: protectedPaths.profile,
@@ -347,8 +591,7 @@ const manageRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: '/manage',
   beforeLoad: ({ location }) => {
-    const roles = profileRoles(useLoginStore.getState().profile)
-    const menus = filterMenuByRoles(applicationMenus(false), roles)
+    const menus = authorizedMenus(false, profileRole(useLoginStore.getState().profile))
     const firstChild = resolveMenuPath(menus, location.pathname).at(-1)?.children?.[0]
     throw redirect({
       to: firstChild?.path ?? '/403',
@@ -485,6 +728,10 @@ const routeTree = rootRoute.addChildren([
     copyRoute,
     functionRoute,
     requestRoute,
+    toggleAuthRoute,
+    superPageRoute,
+    adminPageRoute,
+    ...menuCategoryRoutes,
     profileRoute,
     userCenterRoute,
     manageRoute,
