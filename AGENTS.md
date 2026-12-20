@@ -5,6 +5,7 @@
 > **单一写入权**：本文件与 `CLAUDE.md` 仅限用户本人 + 架构端（经拍板后）维护，所有本地 Coding Harness 与业务 Agent 一律只读禁改（发现过时仅口头提建议）。
 
 ## 1. 定位与边界
+- **严禁外部 Coding Harness 直接手改业务源码（铁律）**：本仓库所有业务需求开发与 Bug 热修（`src/**`、`vite.config.ts`、`index.html` 等）**必须通过 `qforge` 完整编排流程（`plan → approve → implement → gates → score`）执行并留存独立 Trace**；Codex / Claude Code / Antigravity 等宿主会话仅负责下发需求、门禁监督、验收与 Git 合并，**严禁绕过 `qforge` 直接修改业务源码**（除非用户本人在当轮明确书面特批「允许手改」）。
 - 严禁将 `quiteer-forge` 装进 `package.json`；门禁由外部 `qforge --repo <path>` 零侵入挂载。
 - 业务代码与公司私有数据严格隔离，严禁写入内部域名、接口原文或密钥。
 
