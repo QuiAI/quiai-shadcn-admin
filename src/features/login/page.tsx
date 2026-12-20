@@ -218,7 +218,7 @@ function PasswordLogin() {
         {english ? 'Welcome back, ' : '欢迎回来，'}
         {result.username}
       </span>,
-      { id: 'login-welcome' },
+      { id: 'login-welcome', position: 'top-right' },
     )
     await router.navigate({ href: destination, replace: true })
   })
