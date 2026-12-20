@@ -94,7 +94,12 @@ const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
   beforeLoad: ({ location }) => {
-    throw redirect({ to: '/home', search: location.search, hash: location.hash, replace: true })
+    throw redirect({
+      to: protectedPaths.home,
+      search: location.search,
+      hash: location.hash,
+      replace: true,
+    })
   },
 })
 
@@ -262,16 +267,40 @@ const manageRoutes = (['user', 'role', 'menu'] as const).map((section) =>
   }),
 )
 
-const errorRoutes = ([403, 404] as const).map((code) =>
-  createRoute({
-    getParentRoute: () => layoutRoute,
-    path: `/${code}` as const,
-    component: function ErrorView() {
-      const english = useLoginStore((state) => state.english)
-      return <ErrorPage code={code} english={english} />
-    },
-  }),
-)
+function ForbiddenView() {
+  const english = useLoginStore((state) => state.english)
+  return <ErrorPage code={403} english={english} />
+}
+
+const forbiddenRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/403',
+  component: ForbiddenView,
+})
+
+const exceptionRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/exception',
+  beforeLoad: () => {
+    throw redirect({ to: '/exception/403', replace: true })
+  },
+})
+
+const exception403Route = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/exception/403',
+  onEnter: rememberTab,
+  component: ForbiddenView,
+})
+
+const notFoundRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/404',
+  component: function NotFoundView() {
+    const english = useLoginStore((state) => state.english)
+    return <ErrorPage code={404} english={english} />
+  },
+})
 
 const externalRoute = createRoute({ getParentRoute: () => layoutRoute, path: '/external' })
 const unknownRoute = createRoute({
@@ -284,13 +313,16 @@ const unknownRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
+  forbiddenRoute,
   layoutRoute.addChildren([
     homeRoute,
     aboutRoute,
     profileRoute,
     manageRoute,
     ...manageRoutes,
-    ...errorRoutes,
+    exceptionRoute,
+    exception403Route,
+    notFoundRoute,
     externalRoute,
     unknownRoute,
   ]),

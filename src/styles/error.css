@@ -1,0 +1,312 @@
+.permission-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: 16px;
+  background: var(--color-background);
+  text-align: center;
+}
+
+.shell-content .permission-page {
+  min-height: 100%;
+  padding-inline: 0;
+  background: transparent;
+}
+
+/* Scale the door, guard and shadows together on a square canvas. */
+.permission-scene {
+  --uniform: #273749;
+  --uniform-light: #44576d;
+  --skin: #ffa89e;
+  --door: color-mix(in srgb, var(--color-primary) 30%, var(--color-card));
+  --floor: color-mix(in srgb, var(--color-muted-foreground) 9%, var(--color-card));
+  --shade: color-mix(in srgb, var(--color-muted-foreground) 20%, var(--floor));
+  container-type: inline-size;
+  position: relative;
+  width: min(400px, 100%, 68dvh);
+  aspect-ratio: 1;
+  color: var(--color-primary);
+}
+
+.dark .permission-scene {
+  --uniform: #536686;
+  --uniform-light: #778bb2;
+}
+
+.permission-scene::before,
+.permission-scene::after,
+.permission-door::before,
+.permission-door::after,
+.permission-tape::before,
+.permission-tape::after,
+.permission-plant::before,
+.permission-plant::after,
+.permission-plant span::before,
+.permission-plant span::after,
+.guard-sign::after,
+.guard-legs::before,
+.guard-shirt::before,
+.guard-shirt::after,
+.guard-head::before,
+.guard-head::after {
+  content: '';
+  position: absolute;
+}
+
+.permission-scene::before {
+  inset: 58% 8% 4%;
+  border-radius: 50%;
+  background: var(--floor);
+}
+
+.permission-scene::after {
+  inset: 73% 18% 14% 60%;
+  border-radius: 50%;
+  background: var(--shade);
+}
+
+.permission-door {
+  position: absolute;
+  inset: 32% 54% 17% 22%;
+  transform: skewY(-30deg);
+  transform-origin: top left;
+  border: 1.8cqw solid var(--uniform);
+  border-bottom: 0;
+  border-radius: 1cqw 1cqw 0 0;
+  background: var(--door);
+  box-shadow:
+    inset 1cqw 0 var(--uniform-light),
+    -1.2cqw -1cqw var(--uniform-light);
+}
+
+.permission-door h1 {
+  position: absolute;
+  bottom: calc(100% + 3cqw);
+  left: -2cqw;
+  font:
+    900 14cqw/1 Arial,
+    sans-serif;
+  text-shadow:
+    -0.8cqw -0.6cqw var(--door),
+    -1cqw -0.8cqw var(--uniform-light);
+}
+
+.permission-door::before {
+  inset: 8% 14%;
+  border: 0.55cqw solid currentColor;
+  box-shadow: inset 0.6cqw 0.5cqw var(--color-card);
+}
+
+.permission-door::after {
+  left: -7cqw;
+  top: 4cqw;
+  width: 4cqw;
+  height: 1.5cqw;
+  border-radius: 1cqw;
+  background: var(--shade);
+  box-shadow:
+    -3cqw 2cqw var(--shade),
+    0 7cqw var(--shade),
+    -2cqw 16cqw var(--shade),
+    -5cqw 18cqw var(--shade),
+    0 20cqw var(--shade),
+    -3cqw 23cqw var(--shade);
+}
+
+.permission-door svg {
+  position: absolute;
+  top: 16%;
+  left: 31%;
+  width: 38%;
+  height: auto;
+  padding: 1cqw;
+  color: var(--color-primary-foreground);
+  background: var(--color-primary);
+  border-radius: 0.7cqw;
+}
+
+.permission-tape::before,
+.permission-tape::after {
+  left: -2cqw;
+  top: 29cqw;
+  width: 24.5cqw;
+  height: 2.8cqw;
+  box-shadow: 0 0.5cqw var(--uniform);
+}
+
+.permission-tape::before {
+  background: repeating-linear-gradient(130deg, currentColor 0 2cqw, var(--uniform) 2cqw 4cqw);
+  transform: skewY(-35deg);
+}
+
+.permission-tape::after {
+  transform: skewY(35deg);
+  content: 'FORBIDDEN • FORBIDDEN';
+  white-space: nowrap;
+  font:
+    700 1.4cqw/2 Arial,
+    sans-serif;
+  color: var(--color-primary-foreground);
+  background-color: var(--color-primary);
+}
+
+.permission-plant {
+  position: absolute;
+  inset: 75% 73% 14% 17%;
+  border-radius: 20% 20% 45% 45%;
+  background: linear-gradient(90deg, var(--uniform-light) 38%, var(--uniform) 38%);
+  box-shadow: 0 1cqw var(--shade);
+}
+
+.permission-plant::before {
+  inset: -18% 0 80%;
+  background: var(--uniform);
+  border: 0.6cqw solid var(--uniform-light);
+  border-radius: 50%;
+}
+
+.permission-plant::after,
+.permission-plant span::before,
+.permission-plant span::after {
+  bottom: 92%;
+  left: 49%;
+  width: 6.5cqw;
+  height: 15cqw;
+  border-radius: 100% 0;
+  background: linear-gradient(114deg, currentColor 50%, var(--door) 51%, currentColor 55%);
+  transform-origin: bottom left;
+  transform: rotate(-45deg);
+}
+
+.permission-plant span::before {
+  transform: rotate(15deg) scale(0.9);
+}
+
+.permission-plant span::after {
+  transform: rotate(-79deg) scale(0.75);
+}
+
+/* The guard stands in front of the floor shadow. */
+.permission-guard {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.permission-guard span {
+  position: absolute;
+}
+
+.guard-sign {
+  left: 59%;
+  top: 19%;
+  width: 20%;
+  padding: 2.2cqw 0;
+  color: var(--color-primary-foreground);
+  background: var(--color-primary);
+  box-shadow: -1cqw -1cqw var(--door);
+  border-radius: 1cqw;
+  transform: skewY(-29deg);
+  transform-origin: left top;
+  font:
+    900 2.8cqw/1 Arial,
+    sans-serif;
+}
+
+.guard-sign::after {
+  left: 43%;
+  top: 98%;
+  border: 1.5cqw solid transparent;
+  border-top: 3.8cqw solid var(--color-primary);
+}
+
+.guard-legs {
+  inset: 51% 25% 22% 65%;
+  background: var(--uniform);
+  clip-path: polygon(0 0, 100% 0, 90% 95%, 62% 95%, 51% 25%, 27% 100%, 0 100%);
+}
+
+.guard-legs::before {
+  inset: 0 0 0 55%;
+  background: var(--uniform-light);
+}
+
+.guard-shirt {
+  inset: 38% 24% 47% 64%;
+  background: linear-gradient(80deg, var(--door) 45%, currentColor 46%);
+  border-radius: 40% 40% 20% 20%;
+  border-bottom: 1cqw solid var(--uniform);
+}
+
+.guard-shirt svg {
+  position: absolute;
+  top: 28%;
+  right: 10%;
+  width: 23%;
+  height: auto;
+  color: var(--color-primary-foreground);
+  fill: currentColor;
+}
+
+.guard-shirt::before {
+  width: 3.5cqw;
+  height: 17cqw;
+  left: -1.5cqw;
+  top: 2cqw;
+  border-radius: 50% 10% 35% 40%;
+  background: var(--door);
+  box-shadow: 0 3cqw var(--skin);
+  transform: rotate(-5deg);
+}
+
+.guard-shirt::after {
+  left: 0;
+  top: 40cqw;
+  width: 5cqw;
+  height: 2.4cqw;
+  border-radius: 40% 65% 30% 30%;
+  background: var(--uniform);
+  box-shadow: 6.5cqw -1.2cqw var(--uniform);
+}
+
+.guard-head {
+  inset: 30% 26% 61% 67%;
+  border-radius: 35% 45% 50% 45%;
+  background:
+    radial-gradient(circle at 58% 47%, var(--uniform) 4%, transparent 5%),
+    radial-gradient(circle at 90% 47%, var(--uniform) 4%, transparent 5%), var(--skin);
+  box-shadow: inset 1.3cqw 1cqw var(--uniform);
+}
+
+.guard-head::before {
+  inset: -22% -9% 70% -16%;
+  border-radius: 55% 55% 20% 30%;
+  background: var(--uniform);
+  border-bottom: 1cqw solid currentColor;
+}
+
+.guard-head::after {
+  inset: 19% -34% 71% 36%;
+  background: var(--uniform-light);
+  border-radius: 50%;
+}
+
+.guard-arm {
+  inset: 41% 15% 55% 75%;
+  transform: rotate(13deg);
+  background: currentColor;
+  border-radius: 0 50% 30% 0;
+}
+
+.guard-arm svg {
+  position: absolute;
+  bottom: 0;
+  left: 85%;
+  width: 6cqw;
+  height: auto;
+  transform: rotate(-15deg);
+  color: var(--skin);
+  fill: currentColor;
+}

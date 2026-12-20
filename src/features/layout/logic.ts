@@ -173,6 +173,12 @@ export function applicationMenus(english: boolean): MenuItem[] {
       ],
     },
     {
+      key: 'exception',
+      path: '/exception',
+      label: english ? 'Exception' : '异常页',
+      children: [{ key: 'exception_403', path: '/exception/403', label: '403' }],
+    },
+    {
       key: 'external',
       path: '/external',
       label: english ? 'Documentation' : '项目文档',
@@ -246,12 +252,13 @@ export function resolveNavigation(input: NavigationInput): NavigationResult {
   if (path === '/login') {
     return authenticated ? { type: 'redirect', to: '/' } : { type: 'allow' }
   }
+  if (path === '/403') return { type: 'allow' }
   if (!authenticated) {
     const home = pathname === '/' || pathname === '/home'
     return { type: 'redirect', to: '/login', redirect: home ? undefined : pathname }
   }
   if (path === '/') return { type: 'redirect', to: '/home' }
-  if (path === '/403' || path === '/404') return { type: 'allow' }
+  if (path === '/404') return { type: 'allow' }
   const branch = resolveMenuPath(menus, path)
   const target = branch.at(-1)
   if (!target) return { type: 'redirect', to: '/404' }
