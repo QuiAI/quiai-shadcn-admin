@@ -53,7 +53,8 @@ async function start(rootEl: HTMLElement) {
   const unsubscribe = useAuthStore.subscribe((state, previous) => {
     if (state.token?.trim()) return
     if (state.permissions.length || state.token !== null) state.clearSession()
-    if (!previous.token?.trim()) return
+    // A failed /auth/me during sign-in must leave the form and its redirect intact.
+    if (!previous.token?.trim() || !useLoginStore.getState().profile) return
     useLoginStore.setState({ profile: null })
     queryClient.clear()
     router.clearCache()
