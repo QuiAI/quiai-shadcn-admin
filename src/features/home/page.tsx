@@ -1,160 +1,43 @@
 import { Link } from '@tanstack/react-router'
-import { ChartColumn, CircleDollarSign, Download, ShieldCheck, ShoppingBag } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { LineChart, PieChart } from 'echarts/charts'
+import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
+import { init, use as registerCharts, type ECharts } from 'echarts/core'
+import { CanvasRenderer } from 'echarts/renderers'
+import {
+  ChartColumn,
+  CircleDollarSign,
+  CodeXml,
+  FileDown,
+  Lightbulb,
+  PenTool,
+  ShoppingBag,
+  Smile,
+  Sparkles,
+  Sprout,
+} from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
-import { useAuthStore, type PermissionCode } from '@/sdk'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import { $api, useAuthStore, type PermissionCode } from '@/sdk'
+import {
+  chartItems,
+  formatHomeMetric,
+  homeChartOptions,
+  type HomeCharts,
+  type HomeOverview,
+} from './logic'
+import '@/styles/home.css'
 
-const permissionLabels: Record<PermissionCode, [string, string]> = {
-  'admin:all': ['全部权限', 'Full access'],
-  'order:read': ['查看订单', 'View orders'],
-  'order:write': ['编辑订单', 'Edit orders'],
-  'order:delete': ['删除订单', 'Delete orders'],
-}
-
-const metrics = [
-  { label: ['访问量', 'Visits'], value: '9,725', Icon: ChartColumn },
-  { label: ['成交额', 'Turnover'], value: '$1,026', Icon: CircleDollarSign },
-  { label: ['下载量', 'Downloads'], value: '970,925', Icon: Download },
-  { label: ['成交量', 'Orders'], value: '9,527', Icon: ShoppingBag },
-]
-
-const downloads = [4623, 6145, 6268, 6411, 1890, 4251, 2978, 3880, 3606, 4311]
-const registrations = [2208, 2016, 2916, 4512, 8281, 2008, 1963, 2367, 2956, 678]
-const totals = downloads.map((value, index) => value + (registrations[index] ?? 0))
-const times = downloads.map((_, index) => String(6 + index * 2).padStart(2, '0') + ':00')
-
-function drawTrend(canvas: HTMLCanvasElement) {
-  const ctx = canvas.getContext('2d')
-  const { clientWidth: width, clientHeight: height } = canvas
-  if (!ctx || !width || !height) return
-  const scale = window.devicePixelRatio
-  canvas.width = width * scale
-  canvas.height = height * scale
-  ctx.scale(scale, scale)
-  const styles = getComputedStyle(canvas)
-  const color = (name: string) => styles.getPropertyValue(name).trim()
-  const x = (i: number) => 46 + (i * (width - 70)) / (times.length - 1)
-  const y = (value: number) => height - 28 - (value * (height - 44)) / 12000
-  ctx.font = '12px system-ui'
-  ctx.fillStyle = color('--color-muted-foreground')
-  ctx.textAlign = 'right'
-  ctx.strokeStyle = color('--color-border')
-  for (let value = 0; value <= 12000; value += 3000) {
-    ctx.fillText(value.toLocaleString('en-US'), 38, y(value) + 4)
-    ctx.beginPath()
-    ctx.moveTo(x(0), y(value))
-    ctx.lineTo(x(times.length - 1), y(value))
-    ctx.stroke()
-  }
-  ctx.textAlign = 'center'
-  times.forEach((time, index) => {
-    if (width >= 460 || index % 3 === 0) ctx.fillText(time, x(index), height - 5)
-  })
-  function series(context: CanvasRenderingContext2D, values: number[], stroke: string) {
-    const line = new Path2D()
-    values.forEach((value, index) => {
-      const previous = values[index - 1]
-      if (previous === undefined) line.moveTo(x(index), y(value))
-      else {
-        const mid = x(index - 0.5)
-        line.bezierCurveTo(mid, y(previous), mid, y(value), x(index), y(value))
-      }
-    })
-    context.lineWidth = 2.5
-    context.strokeStyle = stroke
-    context.stroke(line)
-    line.lineTo(x(values.length - 1), y(0))
-    line.lineTo(x(0), y(0))
-    const area = context.createLinearGradient(0, 0, 0, y(0))
-    area.addColorStop(0, stroke)
-    area.addColorStop(1, color('--color-card'))
-    context.globalAlpha = 0.45
-    context.fillStyle = area
-    context.fill(line)
-    context.globalAlpha = 1
-    context.fillStyle = color('--color-card')
-    context.lineWidth = 1.5
-    values.forEach((value, index) => {
-      context.beginPath()
-      context.arc(x(index), y(value), 2.5, 0, 2 * Math.PI)
-      context.fill()
-      context.stroke()
-    })
-  }
-  series(ctx, totals, color('--chart-mint'))
-  series(ctx, downloads, color('--chart-blue'))
-}
-
-function Charts({ english }: { english: boolean }) {
-  const ref = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    const canvas = ref.current
-    if (!canvas) return
-    const draw = () => drawTrend(canvas)
-    const resize = new ResizeObserver(draw)
-    const theme = new MutationObserver(draw)
-    resize.observe(canvas)
-    theme.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
-    return () => {
-      resize.disconnect()
-      theme.disconnect()
-    }
-  }, [])
-  const labels = english ? ['Downloads', 'Registrations'] : ['下载量', '注册量']
-  const schedule = english ? ['Study', 'Leisure', 'Work', 'Rest'] : ['学习', '娱乐', '工作', '休息']
-  return (
-    <div className="home-charts">
-      <Card className="min-w-0 justify-center gap-4 border-0 p-5">
-        <div className="chart-legend">
-          {labels.map((label) => (
-            <span key={label}>{label}</span>
-          ))}
-        </div>
-        <canvas
-          ref={ref}
-          className="h-64 w-full min-w-0 md:h-90"
-          role="img"
-          aria-label={
-            english ? 'Downloads and registrations by time' : '分时下载量和注册量堆叠趋势'
-          }
-        />
-        <table className="sr-only">
-          <thead>
-            <tr>
-              <th>{english ? 'Time' : '时间'}</th>
-              {labels.map((label) => (
-                <th key={label}>{label}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {times.map((time, i) => (
-              <tr key={time}>
-                <th>{time}</th>
-                <td>{downloads[i]}</td>
-                <td>{registrations[i]}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Card>
-      <Card className="home-schedule min-w-0 items-center justify-center gap-8 border-0 p-5">
-        <div className="home-donut" aria-hidden="true">
-          <span>{english ? 'Schedule' : '时间分配'}</span>
-        </div>
-        <div className="chart-legend">
-          {schedule.map((label, index) => (
-            <span key={label}>
-              {label} {[20, 10, 40, 30][index]}%
-            </span>
-          ))}
-        </div>
-      </Card>
-    </div>
-  )
-}
+registerCharts([
+  CanvasRenderer,
+  GridComponent,
+  LegendComponent,
+  TooltipComponent,
+  LineChart,
+  PieChart,
+])
 
 interface HomeProps {
   userName: string
@@ -163,52 +46,376 @@ interface HomeProps {
   english: boolean
 }
 
-export function HomePage({ userName, roles, role, english }: HomeProps) {
-  const permissions = useAuthStore((state) => state.permissions)
+const permissionLabels: Record<PermissionCode, [string, string]> = {
+  'admin:all': ['全部权限', 'Full access'],
+  'order:read': ['查看订单', 'View orders'],
+  'order:write': ['编辑订单', 'Edit orders'],
+  'order:delete': ['删除订单', 'Delete orders'],
+}
+
+function SoybeanAvatar() {
   return (
-    <div data-testid="home-page" className="home-overview grid gap-4">
-      <Card className="home-welcome flex-row flex-wrap items-center gap-3 border-0 p-5">
-        <div className="grid size-18 shrink-0 place-items-center rounded-full bg-secondary text-primary">
-          <ShieldCheck className="size-8" aria-hidden="true" />
-        </div>
-        <div className="grid min-w-0 flex-1 basis-48 gap-2">
-          <h1 className="text-lg font-semibold wrap-anywhere">
-            {english ? 'Welcome back, ' : '欢迎回来，'}
+    <span className="home-avatar" aria-hidden="true">
+      <Sprout />
+      <Smile />
+    </span>
+  )
+}
+
+function Welcome({
+  userName,
+  role,
+  roles,
+  english,
+  summary,
+}: HomeProps & {
+  summary?: HomeOverview['summary']
+}) {
+  const permissions = useAuthStore((state) => state.permissions)
+  const stats = [
+    {
+      key: 'projects',
+      testId: 'home-summary-projects',
+      label: english ? 'Projects' : '项目数',
+      value: summary?.projects,
+    },
+    {
+      key: 'todos',
+      testId: 'home-summary-todos',
+      label: english ? 'To-do' : '待办',
+      value: summary && `${summary.todos.completed}/${summary.todos.total}`,
+    },
+    {
+      key: 'messages',
+      testId: 'home-summary-messages',
+      label: english ? 'Message' : '消息',
+      value: summary?.messages,
+    },
+  ]
+  return (
+    <Card data-testid="home-welcome" className="home-banner border-0">
+      <div className="flex min-w-0 items-center gap-3">
+        <SoybeanAvatar />
+        <div className="min-w-0">
+          <h1 className="text-lg leading-7 font-semibold wrap-anywhere">
+            {english ? 'Good morning, ' : '早安，'}
             <span data-testid="home-username">{userName}</span>
+            {english ? '! Have a great day!' : '，今天又是充满活力的一天！'}
           </h1>
-          <div data-testid="home-roles" className="flex flex-wrap items-center gap-2 text-sm">
-            {role}
-            {roles.map((code) => (
-              <Badge key={code} variant="secondary">
-                {code}
-              </Badge>
-            ))}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
+            <p className="leading-7.5">
+              {english ? 'Sunny today, 20–28°C' : '今天天气晴朗，20–28°C'}
+            </p>
+            <div data-testid="home-roles" className="flex flex-wrap items-center gap-1.5">
+              {role}
+              {roles.map((code) => (
+                <Badge key={code} variant="secondary">
+                  {code}
+                </Badge>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span>{english ? 'Permissions' : '当前权限'}</span>
+              {permissions.map((code) => (
+                <Badge key={code} variant="outline">
+                  {permissionLabels[code][english ? 1 : 0]}
+                </Badge>
+              ))}
+            </div>
+            <Button asChild variant="link" size="xs" className="px-0">
+              <Link to="/profile">{english ? 'Profile' : '个人资料'}</Link>
+            </Button>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-sm md:ml-auto">
-          <span className="text-muted-foreground">{english ? 'Permissions' : '当前权限'}</span>
-          <Button asChild variant="link">
-            <Link to="/profile">{english ? 'Profile' : '个人资料'}</Link>
-          </Button>
-          {permissions.map((code) => (
-            <Badge key={code} variant="outline">
-              {permissionLabels[code][english ? 1 : 0]}
-            </Badge>
-          ))}
-        </div>
-      </Card>
-      <Card className="home-metrics border-0 px-4 py-4">
-        {metrics.map(({ label, value, Icon }) => (
-          <div key={value}>
-            <h2 className="text-base">{label[english ? 1 : 0]}</h2>
-            <div className="mt-3 flex items-center justify-between text-3xl font-medium tabular-nums">
-              <Icon className="size-8" aria-hidden="true" />
-              {value}
-            </div>
+      </div>
+      <dl className="home-summary">
+        {stats.map(({ key, testId, label, value }) => (
+          <div key={key} data-testid={testId}>
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="mt-1 text-2xl tabular-nums">{value ?? '—'}</dd>
           </div>
         ))}
-      </Card>
-      <Charts english={english} />
+      </dl>
+    </Card>
+  )
+}
+
+const metrics = [
+  { key: 'visits', testId: 'home-kpi-visits', zh: '访问量', en: 'Visits', Icon: ChartColumn },
+  {
+    key: 'turnover',
+    testId: 'home-kpi-turnover',
+    zh: '成交额',
+    en: 'Turnover',
+    Icon: CircleDollarSign,
+  },
+  { key: 'downloads', testId: 'home-kpi-downloads', zh: '下载量', en: 'Downloads', Icon: FileDown },
+  {
+    key: 'transactions',
+    testId: 'home-kpi-transactions',
+    zh: '成交量',
+    en: 'Transactions',
+    Icon: ShoppingBag,
+  },
+] as const
+
+function MetricValue({ name, value }: { name: keyof HomeOverview['metrics']; value: number }) {
+  const [current, setCurrent] = useState(1)
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setCurrent(value)
+      return
+    }
+    const start = performance.now()
+    let frame: number
+    const count = (now: number) => {
+      const progress = Math.min(1, Math.max(0, now - start) / 800)
+      setCurrent(progress === 1 ? value : Math.round(value + (1 - value) * (1 - progress) ** 3))
+      if (progress < 1) frame = requestAnimationFrame(count)
+    }
+    frame = requestAnimationFrame(count)
+    return () => cancelAnimationFrame(frame)
+  }, [value])
+  return <span>{formatHomeMetric(name, current)}</span>
+}
+
+function Metrics({ values, english }: { values: HomeOverview['metrics']; english: boolean }) {
+  return (
+    <Card className="home-kpis border-0 p-4">
+      {metrics.map(({ key, testId, zh, en, Icon }) => (
+        <div key={key} data-testid={testId} data-metric={key}>
+          <h2 className="text-base leading-6">{english ? en : zh}</h2>
+          <div className="mt-3 flex items-center justify-between text-3xl leading-10.5 tabular-nums">
+            <Icon className="size-8" strokeWidth={1.7} aria-hidden="true" />
+            <MetricValue name={key} value={values[key]} />
+          </div>
+        </div>
+      ))}
+    </Card>
+  )
+}
+
+function ChartPanel({
+  kind,
+  data,
+  english,
+}: {
+  kind: 'trend' | 'pie'
+  data: HomeCharts
+  english: boolean
+}) {
+  const host = useRef<HTMLDivElement>(null)
+  const instance = useRef<ECharts | null>(null)
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set<string>())
+  const items = chartItems[kind]
+  const locale = english ? 'en' : 'zh'
+
+  useLayoutEffect(() => {
+    if (!host.current) return
+    const chart = init(host.current)
+    instance.current = chart
+    return () => {
+      chart.dispose()
+      instance.current = null
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    const element = host.current
+    const chart = instance.current
+    if (!element || !chart) return
+    const isCompact = () => element.clientWidth < (kind === 'trend' ? 500 : 380)
+    let compact = isCompact()
+    const render = () => {
+      const styles = getComputedStyle(element)
+      const color = (token: string) => styles.getPropertyValue(token).trim()
+      const option = homeChartOptions(kind, data, english, compact, color, hidden)
+      chart.setOption(option, { notMerge: true })
+    }
+    render()
+    // ECharts reports translated names. Keep selections by key across locale and palette changes.
+    const remember = (event: unknown) => {
+      const { selected } = event as { selected: Record<string, boolean> }
+      setHidden(new Set(items.filter((item) => !selected[item[locale]]).map((item) => item.key)))
+    }
+    chart.on('legendselectchanged', remember)
+    const size = new ResizeObserver(() => {
+      chart.resize()
+      if (compact !== isCompact()) {
+        compact = isCompact()
+        render()
+      }
+    })
+    size.observe(element)
+    const theme = new MutationObserver(render)
+    theme.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+    return () => {
+      size.disconnect()
+      theme.disconnect()
+      if (!chart.isDisposed()) chart.off('legendselectchanged', remember)
+    }
+  }, [kind, data, english, items, locale, hidden])
+
+  return (
+    <Card className="home-chart-card relative min-w-0 justify-center gap-0 border-0">
+      <div
+        ref={host}
+        data-testid={kind === 'trend' ? 'home-trend-chart' : 'home-pie-chart'}
+        className="h-90 w-full min-w-0"
+        role="img"
+        aria-label={
+          kind === 'trend'
+            ? english
+              ? 'Downloads and registrations by time'
+              : '分时下载量和注册量堆叠趋势'
+            : english
+              ? 'Schedule'
+              : '时间分配'
+        }
+      />
+      <div className="home-legend-keys">
+        {items.map((item) => (
+          <Button
+            key={item.key}
+            size="xs"
+            variant="outline"
+            aria-pressed={!hidden.has(item.key)}
+            onClick={() =>
+              instance.current?.dispatchAction({ type: 'legendToggleSelect', name: item[locale] })
+            }
+          >
+            {item[locale]}
+          </Button>
+        ))}
+      </div>
+      {kind === 'trend' ? (
+        <table className="sr-only">
+          <thead>
+            <tr>
+              <th>{english ? 'Time' : '时间'}</th>
+              {chartItems.trend.map((item) => (
+                <th key={item.key}>{item[locale]}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {data.trend.map((point) => (
+              <tr key={point.time}>
+                <th>{point.time}</th>
+                {chartItems.trend.map((item) => (
+                  <td key={item.key}>{point[item.key]}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <ul className="sr-only">
+          {chartItems.pie.map((item) => (
+            <li key={item.key}>
+              {item[locale]} {data.schedule[item.key]}%
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  )
+}
+
+function ProjectNews({ news, english }: { news: HomeOverview['news']; english: boolean }) {
+  return (
+    <Card data-testid="home-project-news" className="min-w-0 gap-0 border-0 py-0">
+      <CardHeader className="flex items-center justify-between border-b border-border px-4 py-3 [.border-b]:pb-3">
+        <CardTitle className="text-base">{english ? 'Project news' : '项目动态'}</CardTitle>
+        <Button
+          data-testid="home-project-news-more"
+          type="button"
+          variant="link"
+          size="xs"
+          className="px-0"
+        >
+          {english ? 'More news' : '更多动态'}
+        </Button>
+      </CardHeader>
+      <CardContent className="px-4 py-3">
+        <ul className="divide-y divide-border">
+          {news.map((item) => (
+            <li key={item.id} className="flex items-center gap-3 py-3">
+              <SoybeanAvatar />
+              <div className="min-w-0">
+                <p className="text-base wrap-anywhere">{item[english ? 'en' : 'zh']}</p>
+                <time dateTime={item.time.replace(' ', 'T')} className="text-muted-foreground">
+                  {item.time}
+                </time>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
+  )
+}
+
+function Creativity({ english }: { english: boolean }) {
+  return (
+    <Card data-testid="home-creativity" className="min-w-0 gap-0 border-0 p-4">
+      <CardTitle className="text-base">{english ? 'Creativity' : '创意'}</CardTitle>
+      <div className="grid flex-1 place-items-center">
+        <div aria-hidden="true" className="home-art">
+          <div className="home-sketch">
+            <Lightbulb />
+          </div>
+          <CodeXml />
+          <PenTool />
+          <Sparkles />
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+export function HomePage(props: HomeProps) {
+  const { english } = props
+  const overview = $api.useQuery('get', '/api/v1/home/overview')
+  const charts = $api.useQuery('get', '/api/v1/home/charts')
+  const retry = (reload: () => Promise<unknown>) => (
+    <Button variant="outline" onClick={() => void reload()}>
+      {english ? 'Unable to load. Try again' : '加载失败，点击重试'}
+    </Button>
+  )
+  return (
+    <div data-testid="home-page" className="home-dashboard grid min-w-0 gap-4">
+      <Welcome {...props} summary={overview.data?.summary} />
+      {overview.data ? (
+        <Metrics values={overview.data.metrics} english={english} />
+      ) : overview.isError ? (
+        retry(overview.refetch)
+      ) : (
+        <Skeleton className="h-30.5" />
+      )}
+      <div className="home-pair">
+        {charts.data ? (
+          <>
+            <ChartPanel kind="trend" data={charts.data} english={english} />
+            <ChartPanel kind="pie" data={charts.data} english={english} />
+          </>
+        ) : charts.isError ? (
+          retry(charts.refetch)
+        ) : (
+          <>
+            <Skeleton className="h-110" />
+            <Skeleton className="h-110" />
+          </>
+        )}
+      </div>
+      <div className="home-pair">
+        {overview.data ? (
+          <ProjectNews news={overview.data.news} english={english} />
+        ) : overview.isPending ? (
+          <Skeleton className="h-110" />
+        ) : null}
+        <Creativity english={english} />
+      </div>
     </div>
   )
 }

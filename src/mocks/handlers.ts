@@ -1,4 +1,5 @@
-import { HttpResponse, http } from 'msw'
+import { HttpResponse, delay, http } from 'msw'
+import type { HomeCharts, HomeOverview } from '@/features/home/logic'
 import { defaultAccount, demoAccounts, loginSchema, roleCodes } from '@/features/login/logic'
 import type { PermissionCode } from '@/sdk'
 
@@ -55,6 +56,62 @@ export const handlers = [
       roles: [roleCodes[role]],
       permissions: permissions[role],
     })
+  }),
+  http.get('/api/v1/home/overview', () =>
+    HttpResponse.json({
+      summary: { projects: 25, todos: { completed: 4, total: 16 }, messages: 12 },
+      metrics: { visits: 9725, turnover: 1026, downloads: 970925, transactions: 9527 },
+      news: [
+        {
+          id: 1,
+          time: '2021-05-28 22:22:22',
+          zh: 'Soybean 创建了开源项目 Soybean Admin',
+          en: 'Soybean created the open-source project Soybean Admin',
+        },
+        {
+          id: 2,
+          time: '2021-10-27 10:24:54',
+          zh: 'Soybean 提交了首版工作台设计',
+          en: 'Soybean submitted the first dashboard design',
+        },
+        {
+          id: 3,
+          time: '2021-10-31 22:43:12',
+          zh: 'Soybean 为工作台添加了数据图表',
+          en: 'Soybean added charts to the dashboard',
+        },
+        {
+          id: 4,
+          time: '2021-11-03 20:33:31',
+          zh: 'Soybean 更新了暗色主题配色',
+          en: 'Soybean updated the dark theme palette',
+        },
+        {
+          id: 5,
+          time: '2021-11-07 22:45:32',
+          zh: 'Soybean 完善了中英文切换功能',
+          en: 'Soybean improved switching between Chinese and English',
+        },
+      ],
+    } satisfies HomeOverview),
+  ),
+  http.get('/api/v1/home/charts', async () => {
+    await delay(1000)
+    return HttpResponse.json({
+      trend: [
+        { time: '06:00', downloads: 4623, registrations: 2208 },
+        { time: '08:00', downloads: 6145, registrations: 2016 },
+        { time: '10:00', downloads: 6268, registrations: 2916 },
+        { time: '12:00', downloads: 6411, registrations: 4512 },
+        { time: '14:00', downloads: 1890, registrations: 8281 },
+        { time: '16:00', downloads: 4251, registrations: 2008 },
+        { time: '18:00', downloads: 2978, registrations: 1963 },
+        { time: '20:00', downloads: 3880, registrations: 2367 },
+        { time: '22:00', downloads: 3606, registrations: 2956 },
+        { time: '24:00', downloads: 4311, registrations: 678 },
+      ],
+      schedule: { study: 20, entertainment: 10, work: 40, rest: 30 },
+    } satisfies HomeCharts)
   }),
   http.get('/api/v1/orders', ({ request }) => {
     const url = new URL(request.url)

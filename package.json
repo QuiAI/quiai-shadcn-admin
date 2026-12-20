@@ -1,4 +1,18 @@
 {
+  "name": "quiai-shadcn-admin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite",
+    "fmt": "oxfmt --write .",
+    "knip": "knip",
+    "lint": "oxlint --type-aware",
+    "preview": "vite preview --port 4173",
+    "typecheck": "tsc --noEmit",
+    "verify": "pnpm typecheck && pnpm lint && pnpm knip && pnpm build"
+  },
   "dependencies": {
     "@hookform/resolvers": "^4.1.0",
     "@sentry/react": "^9.0.0",
@@ -9,6 +23,7 @@
     "clsx": "^2.1.1",
     "cn": "^0.5.2",
     "date-fns": "^4.1.0",
+    "echarts": "6.0.0",
     "es-toolkit": "^1.32.0",
     "lucide-react": "^0.475.0",
     "openapi-fetch": "^0.17.0",
@@ -43,24 +58,10 @@
     "vite": "^6.1.0",
     "vite-plugin-svgr": "^4.3.0"
   },
-  "name": "quiai-shadcn-admin",
   "packageManager": "pnpm@10.34.10",
   "pnpm": {
     "onlyBuiltDependencies": [
       "esbuild"
     ]
-  },
-  "private": true,
-  "scripts": {
-    "build": "vite build",
-    "dev": "vite",
-    "fmt": "oxfmt --write .",
-    "knip": "knip",
-    "lint": "oxlint --type-aware",
-    "preview": "vite preview --port 4173",
-    "typecheck": "tsc --noEmit",
-    "verify": "pnpm typecheck && pnpm lint && pnpm knip && pnpm build"
-  },
-  "type": "module",
-  "version": "0.1.0"
+  }
 }
