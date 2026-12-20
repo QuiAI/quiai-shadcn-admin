@@ -7,6 +7,7 @@ import {
   redirect,
 } from '@tanstack/react-router'
 import { z } from 'zod'
+import { AboutPage } from '@/features/about/page'
 import { ErrorPage } from '@/features/error/page'
 import { HomePage } from '@/features/home/page'
 import { ProfilePage } from '@/features/home/profile'
@@ -50,17 +51,25 @@ function navigation(pathname: string) {
   })
 }
 
+const aboutPath = '/about'
+
+function aboutDestination(value?: string) {
+  if (value && routePath(value) === aboutPath && !value.includes('\\')) return value
+}
+
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/login',
   validateSearch: z.object({ redirect: z.string().optional().catch(undefined) }),
   beforeLoad: ({ search }) => {
+    const about = aboutDestination(search.redirect)
     if (navigation('/login').type === 'redirect') {
       throw redirect({
-        href: search.redirect ? resolveLoginRedirect(search.redirect) : '/',
+        href: about ?? (search.redirect ? resolveLoginRedirect(search.redirect) : '/'),
         replace: true,
       })
     }
+    return { about, previousUserId: useLoginStore.getState().previousUserId }
   },
   component: LoginShell,
 })
@@ -153,6 +162,15 @@ function rememberTab({ pathname }: { pathname: string }) {
 const homeRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: protectedPaths.home,
+  beforeLoad: ({ preload }) => {
+    // Login falls back to home for paths outside C01. Resume About only for the same account.
+    if (preload) return
+    const login = router.state.matches.find((match) => match.routeId === loginRoute.id)
+    const context = login?.context
+    if (context?.about && context.previousUserId === useLoginStore.getState().profile?.userId) {
+      throw redirect({ href: context.about, replace: true })
+    }
+  },
   onEnter: rememberTab,
   component: function Home() {
     const { profile, english, roles } = useIdentity()
@@ -166,6 +184,16 @@ const homeRoute = createRoute({
         english={english}
       />
     )
+  },
+})
+
+const aboutRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: aboutPath,
+  onEnter: rememberTab,
+  component: function About() {
+    const english = useLoginStore((state) => state.english)
+    return <AboutPage english={english} />
   },
 })
 
@@ -258,6 +286,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   layoutRoute.addChildren([
     homeRoute,
+    aboutRoute,
     profileRoute,
     manageRoute,
     ...manageRoutes,

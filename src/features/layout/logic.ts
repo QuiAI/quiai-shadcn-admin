@@ -178,6 +178,7 @@ export function applicationMenus(english: boolean): MenuItem[] {
       label: english ? 'Documentation' : '项目文档',
       meta: { href: 'https://docs.soybeanjs.cn/' },
     },
+    { key: 'about', path: '/about', label: english ? 'About' : '关于' },
   ]
 }
 
