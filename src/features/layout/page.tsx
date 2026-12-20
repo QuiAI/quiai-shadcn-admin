@@ -726,7 +726,11 @@ function Shell({
   }
   const navigation = { menus, branch, config, select, english }
   const openTabs = [...new Set(['/home', ...tabs, pathname])]
-    .map((path) => resolveMenuPath(menus, path).at(-1))
+    .map((path) =>
+      path === '/profile'
+        ? { key: 'profile', path, label: english ? 'Profile' : '个人资料' }
+        : resolveMenuPath(menus, path).at(-1),
+    )
     .filter((item): item is MenuItem => !!item && !item.children && !item.meta?.href)
   const themeLabel = english ? 'Toggle theme' : '切换明暗主题'
 

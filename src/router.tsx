@@ -9,6 +9,7 @@ import {
 import { z } from 'zod'
 import { ErrorPage } from '@/features/error/page'
 import { HomePage } from '@/features/home/page'
+import { ProfilePage } from '@/features/home/profile'
 import {
   applicationMenus,
   filterMenuByRoles,
@@ -21,6 +22,7 @@ import {
   demoAccounts,
   loginViews,
   passwordPath,
+  protectedPaths,
   resolveLoginRedirect,
   roleCodes,
   useLoginStore,
@@ -41,14 +43,11 @@ function navigation(pathname: string) {
     pathname,
     authenticated: Boolean(useAuthStore.getState().token?.trim() && profile),
     roles: profileRoles(profile),
-    menus: applicationMenus(false),
+    menus: [
+      ...applicationMenus(false),
+      { key: 'profile', path: protectedPaths.profile, label: '个人资料' },
+    ],
   })
-}
-
-function registeredDestination(value?: string): string {
-  const target = resolveLoginRedirect(value)
-  const path = routePath(target)
-  return Object.hasOwn(router.routesByPath, path) && path !== '/$' ? target : '/home'
 }
 
 const loginRoute = createRoute({
@@ -56,8 +55,12 @@ const loginRoute = createRoute({
   path: '/login',
   validateSearch: z.object({ redirect: z.string().optional().catch(undefined) }),
   beforeLoad: ({ search }) => {
-    if (navigation('/login').type === 'redirect') throw redirect({ to: '/', replace: true })
-    return { destination: registeredDestination(search.redirect) }
+    if (navigation('/login').type === 'redirect') {
+      throw redirect({
+        href: search.redirect ? resolveLoginRedirect(search.redirect) : '/',
+        replace: true,
+      })
+    }
   },
   component: LoginShell,
 })
@@ -100,7 +103,11 @@ const layoutRoute = createRoute({
     const result = navigation(location.href)
     if (result.type === 'redirect') {
       if (result.to === '/login') {
-        throw redirect({ to: passwordPath, search: { redirect: result.redirect }, replace: true })
+        throw redirect({
+          to: passwordPath,
+          search: { redirect: result.redirect ?? location.href },
+          replace: true,
+        })
       }
       throw redirect({ to: result.to, replace: true })
     }
@@ -145,7 +152,7 @@ function rememberTab({ pathname }: { pathname: string }) {
 
 const homeRoute = createRoute({
   getParentRoute: () => layoutRoute,
-  path: '/home',
+  path: protectedPaths.home,
   onEnter: rememberTab,
   component: function Home() {
     const { profile, english, roles } = useIdentity()
@@ -156,6 +163,24 @@ const homeRoute = createRoute({
         userName={profile.username}
         roles={roles}
         role={english ? role.en : role.zh}
+        english={english}
+      />
+    )
+  },
+})
+
+const profileRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: protectedPaths.profile,
+  onEnter: rememberTab,
+  component: function Profile() {
+    const { profile, english } = useLoginStore()
+    if (!profile) return null
+    return (
+      <ProfilePage
+        userId={profile.userId}
+        userName={profile.username}
+        roles={profile.roles ?? [roleCodes[profile.role]]}
         english={english}
       />
     )
@@ -233,6 +258,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   layoutRoute.addChildren([
     homeRoute,
+    profileRoute,
     manageRoute,
     ...manageRoutes,
     ...errorRoutes,

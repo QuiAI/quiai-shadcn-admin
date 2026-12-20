@@ -15,6 +15,7 @@
     "ui": "@/components/ui"
   },
   "registries": {
-    "@quiteer": "https://raw.githubusercontent.com/TaiAiAc/quiteer-registry/main/public/r/{name}.json"
+    "@quiai": "https://raw.githubusercontent.com/QuiAI/quiai-registry/main/public/r/{name}.json",
+    "@quiteer": "https://raw.githubusercontent.com/QuiAI/quiai-registry/main/public/r/{name}.json"
   }
 }

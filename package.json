@@ -43,7 +43,7 @@
     "vite": "^6.1.0",
     "vite-plugin-svgr": "^4.3.0"
   },
-  "name": "quiteer-shadcn-admin",
+  "name": "quiai-shadcn-admin",
   "packageManager": "pnpm@10.34.10",
   "pnpm": {
     "onlyBuiltDependencies": [

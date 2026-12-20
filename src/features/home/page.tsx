@@ -1,6 +1,8 @@
+import { Link } from '@tanstack/react-router'
 import { ChartColumn, CircleDollarSign, Download, ShieldCheck, ShoppingBag } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { useAuthStore, type PermissionCode } from '@/sdk'
 
@@ -185,6 +187,9 @@ export function HomePage({ userName, roles, role, english }: HomeProps) {
         </div>
         <div className="flex flex-wrap items-center gap-2 text-sm md:ml-auto">
           <span className="text-muted-foreground">{english ? 'Permissions' : '当前权限'}</span>
+          <Button asChild variant="link">
+            <Link to="/profile">{english ? 'Profile' : '个人资料'}</Link>
+          </Button>
           {permissions.map((code) => (
             <Badge key={code} variant="outline">
               {permissionLabels[code][english ? 1 : 0]}
