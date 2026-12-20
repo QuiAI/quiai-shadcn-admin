@@ -6,6 +6,8 @@
 }
 
 .app-shell {
+  position: fixed;
+  inset: 0;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   grid-template-rows: var(--shell-header) var(--shell-tabs) 1fr;
@@ -62,11 +64,15 @@
   position: sticky;
 }
 
-.app-shell[data-scroll-mode='content'][data-header-fixed='true'] .shell-body {
+.app-shell[data-scroll-mode='content'] {
+  overflow: clip;
+}
+
+.app-shell[data-scroll-mode='content'] .shell-body {
   min-height: 0;
 }
 
-.app-shell[data-scroll-mode='content'][data-header-fixed='true'] .shell-content {
+.app-shell[data-scroll-mode='content'] .shell-content {
   min-height: 0;
   overflow: auto;
 }

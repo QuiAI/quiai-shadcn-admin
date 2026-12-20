@@ -60,6 +60,8 @@ import {
   resolveBreadcrumbs,
   resolveLayout,
   resolveMenuPath,
+  resolveMenuSelection,
+  resolveScroll,
   routePath,
   transitionBreakpoint,
   type LayoutMode,
@@ -436,7 +438,11 @@ function SideNavigation({ menus, branch, config, english, select }: NavigationPr
             branch={branch}
             select={chooseLeaf}
             view={collapsed ? 'icons' : config.rail ? 'rail' : 'tree'}
-            selectGroup={config.paneLevel || (config.rail && !collapsed) ? chooseGroup : undefined}
+            selectGroup={
+              config.paneLevel || config.mode === 'top-hybrid-sidebar-first'
+                ? chooseGroup
+                : undefined
+            }
             previewGroup={config.paneLevel ? (item) => setPreview(item.key) : undefined}
             selectedGroup={showPane ? pane.key : undefined}
             headerGroup={config.mode === 'top-hybrid-sidebar-first' ? branch[0]?.key : undefined}
@@ -706,6 +712,8 @@ function Shell({
 
   const pathname = useLocation({ select: (location) => routePath(location.pathname) })
   const navigate = useNavigate()
+  const [selectedParent, setSelectedParent] = useState<string>()
+  useLayoutEffect(() => setSelectedParent(undefined), [pathname, mode, mobile])
   const shell = useRef<HTMLDivElement>(null)
   const tabBar = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
@@ -717,12 +725,17 @@ function Shell({
       ?.querySelector('[data-active="true"]')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [pathname, mobile, mode, collapsed, english, tabs])
-  const branch = resolveMenuPath(menus, pathname)
+  const parent = menus.find((item) => item.key === selectedParent)
+  const branch = parent ? [parent] : resolveMenuPath(menus, pathname)
   const config = resolveLayout(mode, !!branch[0]?.children?.length, mobile)
+  const scroll = resolveScroll(config.direction, scrollMode, headerFixed)
   const select = (item: MenuItem) => {
+    const { parent, to } = resolveMenuSelection(config.mode, item)
+    setSelectedParent(parent)
+    if (!to) return
     closeDrawer()
     if (item.meta?.href) window.open(item.meta.href, '_blank', 'noopener,noreferrer')
-    else void navigate({ to: item.path })
+    else void navigate({ to })
   }
   const navigation = { menus, branch, config, select, english }
   const openTabs = [...new Set(['/home', ...tabs, pathname])]
@@ -744,8 +757,8 @@ function Shell({
         data-direction={config.direction}
         data-mobile={mobile}
         data-collapsed={collapsed}
-        data-header-fixed={headerFixed}
-        data-scroll-mode={scrollMode}
+        data-header-fixed={scroll.headerFixed}
+        data-scroll-mode={scroll.scrollMode}
       >
         {config.siderVisible && <SideNavigation key={config.mode + pathname} {...navigation} />}
         <header data-testid="layout-header" className="shell-header">

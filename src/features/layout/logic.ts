@@ -48,6 +48,17 @@ export function resolveLayout(
   }
 }
 
+export function resolveScroll(
+  direction: LayoutConfig['direction'],
+  scrollMode: 'content' | 'wrapper',
+  headerFixed: boolean,
+) {
+  return {
+    scrollMode,
+    headerFixed: headerFixed || (direction === 'horizontal' && scrollMode === 'wrapper'),
+  }
+}
+
 interface SiderWidthInput {
   mode: LayoutMode
   collapsed: boolean
@@ -124,6 +135,22 @@ export interface MenuItem extends BreadcrumbItem {
   roles?: readonly string[]
   meta?: { href?: string }
   children?: readonly MenuItem[]
+}
+
+// Selecting a hybrid parent changes the visible menu, not the current route.
+export function resolveMenuSelection(
+  mode: LayoutMode,
+  item: MenuItem,
+  autoSelectFirstMenu = false,
+) {
+  const hybrid =
+    mode === 'vertical-hybrid-header-first' ||
+    mode === 'top-hybrid-sidebar-first' ||
+    mode === 'top-hybrid-header-first'
+  if (hybrid && item.children?.length) {
+    return { parent: item.key, to: autoSelectFirstMenu ? item.children[0]?.path : undefined }
+  }
+  return { parent: undefined, to: item.path }
 }
 
 export function applicationMenus(english: boolean): MenuItem[] {
