@@ -30,7 +30,11 @@ function Application() {
   return (
     <>
       <RouterProvider router={router} />
-      <Toaster theme={dark ? 'dark' : 'light'} position="bottom-center" />
+      <Toaster
+        theme={dark ? 'dark' : 'light'}
+        position="bottom-center"
+        mobileOffset={{ top: 64 }}
+      />
     </>
   )
 }
