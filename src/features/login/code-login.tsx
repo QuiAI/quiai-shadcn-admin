@@ -82,7 +82,7 @@ export function CodeLogin() {
 
   return (
     <form data-testid="code-login-form" noValidate onSubmit={submit}>
-      <div className="login-field">
+      <div className="login-field has-[.login-feedback]:pb-2">
         <Input
           data-testid="code-login-phone"
           name="phone"
@@ -172,7 +172,7 @@ export function CodeLogin() {
         <Button
           data-testid="code-login-submit"
           type="submit"
-          className="h-10 w-full rounded-full text-base"
+          className="h-10 w-full rounded-full text-base dark:bg-sidebar-primary dark:text-white dark:hover:bg-sidebar-primary/90"
         >
           {english ? 'Confirm' : '确认'}
         </Button>

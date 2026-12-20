@@ -54,9 +54,33 @@ import {
   loginViews,
   passwordPath,
   redirectFromLogin,
+  registerLoginRedirectCheck,
   useLoginStore,
   type Credentials,
 } from './logic'
+
+// Read TanStack's initialized route index lazily, before RouterProvider mounts.
+registerLoginRedirectCheck((path) => {
+  const routes =
+    (typeof window !== 'undefined' && window.__TSR_ROUTER__) ||
+    globalThis.__TSR_CACHE__?.processRouteTreeResult
+  // The server route index can outlive a module reload. Compare registrations
+  // within that tree, since a reloaded LoginShell has a new function identity.
+  const app = routes?.routesById['/_app']
+  const loginRoute = routes?.routesByPath[passwordPath]?.parentRoute
+  if (!app || loginRoute?.id !== '/login' || loginRoute.parentRoute !== app.parentRoute) {
+    return undefined
+  }
+
+  const route = routes.routesByPath[path]
+  // External actions have neither a page nor a section redirect.
+  return (
+    route?.parentRoute === app &&
+    route.fullPath === path &&
+    !path.includes('$') &&
+    Boolean(route.options.component || route.options.beforeLoad)
+  )
+})
 
 function LoginTools() {
   const { dark, english } = useLoginStore()

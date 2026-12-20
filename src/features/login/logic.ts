@@ -30,22 +30,29 @@ export const loginViews = {
 
 export const passwordPath = `/login/${loginViews.password.path}` as const
 export const protectedPaths = { home: '/home', profile: '/profile' } as const
-const redirectPaths = new Set<string>(Object.values(protectedPaths))
+const fallbackPaths = new Set<string>(Object.values(protectedPaths))
+type RedirectCheck = (path: string) => boolean | undefined
+let checkRegisteredPath: RedirectCheck | undefined
+
+export function registerLoginRedirectCheck(check: RedirectCheck) {
+  checkRegisteredPath = check
+}
 
 export function resolveLoginRedirect(value?: string): string {
-  if (
-    typeof value !== 'string' ||
-    !value.startsWith('/') ||
-    value.startsWith('//') ||
-    value.includes('\\')
-  ) {
+  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')) {
     return protectedPaths.home
   }
 
   try {
+    // URL parsing strips some control characters and normalizes dot segments.
+    if (/[\\\p{Cc}]/u.test(decodeURIComponent(value))) return protectedPaths.home
     const url = new URL(value, 'https://localhost')
     const path = url.pathname.replace(/\/$/, '')
-    if (url.origin !== 'https://localhost' || !redirectPaths.has(path)) {
+    if (
+      url.origin !== 'https://localhost' ||
+      url.pathname !== value.split(/[?#]/, 1)[0] ||
+      !(checkRegisteredPath?.(path) ?? fallbackPaths.has(path))
+    ) {
       return protectedPaths.home
     }
     return url.pathname + url.search + url.hash

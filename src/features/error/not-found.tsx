@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useRouter } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 
@@ -97,6 +97,7 @@ function drawScene(canvas: HTMLCanvasElement) {
 }
 
 export function NotFoundPage({ english, dark }: { english: boolean; dark: boolean }) {
+  const router = useRouter()
   const canvas = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     // Application applies the theme to the document in its own effect.
@@ -152,7 +153,7 @@ export function NotFoundPage({ english, dark }: { english: boolean; dark: boolea
             : '页面不存在，请检查访问地址。'}
         </p>
         <Button asChild>
-          <Link to="/home" replace data-testid="not-found-back-home">
+          <Link to={router.routeTree.fullPath} replace data-testid="not-found-back-home">
             {english ? 'Back to home' : '返回首页'}
           </Link>
         </Button>

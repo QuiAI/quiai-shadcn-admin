@@ -1,9 +1,9 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useLocation } from '@tanstack/react-router'
 import {
+  createTable,
   flexRender,
   getCoreRowModel,
-  useReactTable,
   type Column,
   type ColumnDef,
   type RowSelectionState,
@@ -440,10 +440,12 @@ function tableColumns(
           case 'userEmail':
             return (
               <Tooltip>
-                <TooltipTrigger asChild>
-                  <span data-testid="user-row-email" className="block truncate" tabIndex={0}>
-                    {user.userEmail || '—'}
-                  </span>
+                <TooltipTrigger
+                  type="button"
+                  data-testid="user-row-email"
+                  className="block w-full truncate rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {user.userEmail || '—'}
                 </TooltipTrigger>
                 <TooltipContent className="soybean-ui max-w-72 wrap-anywhere">
                   {user.userEmail || '—'}
@@ -518,19 +520,30 @@ function UserTable({
     () => tableColumns(sized, query, english, open),
     [sized, query, english, open],
   )
-  const table = useReactTable({
-    data: records,
-    columns: definitions,
-    getRowId: (row) => String(row.id),
-    getCoreRowModel: getCoreRowModel(),
-    manualPagination: true,
-    state: {
-      rowSelection: selected,
-      columnVisibility: Object.fromEntries(sized.map((column) => [column.key, column.visible])),
-      columnPinning,
-    },
-    onRowSelectionChange: setSelected,
-  })
+  const table = useMemo(() => {
+    // Keep each render's table model in sync with the controlled selection and layout.
+    const model = createTable<UserRow>({
+      data: records,
+      columns: definitions,
+      getRowId: (row) => String(row.id),
+      getCoreRowModel: getCoreRowModel(),
+      manualPagination: true,
+      renderFallbackValue: null,
+      state: {},
+      onStateChange: () => {},
+      onRowSelectionChange: setSelected,
+    })
+    model.setOptions((options) => ({
+      ...options,
+      state: {
+        ...model.initialState,
+        rowSelection: selected,
+        columnVisibility: Object.fromEntries(sized.map((column) => [column.key, column.visible])),
+        columnPinning,
+      },
+    }))
+    return model
+  }, [records, definitions, selected, sized, columnPinning, setSelected])
   const headers = table.getHeaderGroups()[0]?.headers ?? []
   // Only an unpinned column absorbs spare space. Sticky offsets stay in table pixels.
   const flexible = ['userEmail', 'nickName', 'userName', 'selection'].find((key) =>
@@ -538,9 +551,14 @@ function UserTable({
   )
   return (
     <div
+      id="table"
       ref={observeViewport}
       data-testid="user-table-scroll"
-      className="isolate min-h-0 w-full overflow-auto sm:flex-1 overscroll-x-contain rounded-md border border-border"
+      className={cn(
+        'isolate w-full overflow-auto overscroll-x-contain rounded-md border border-border',
+        // 11 × 40px plus borders. The shell, expanded search and list controls use 458px.
+        records.length > 10 && 'max-h-[max(442px,calc(100dvh-458px))]',
+      )}
     >
       <table
         data-testid="user-table"
@@ -588,7 +606,7 @@ function UserTable({
                   data-column={cell.column.id}
                   style={columnPosition(cell.column)}
                   className={cn(
-                    'h-[45px] border-b border-border bg-card px-1 group-hover:bg-muted group-aria-selected:bg-secondary',
+                    'h-10 border-b border-border bg-card px-1 group-hover:bg-muted group-aria-selected:bg-secondary',
                     cell.column.getIsPinned() && 'sticky z-1',
                   )}
                 >
@@ -720,7 +738,10 @@ async function changeUser(change: Change) {
 
 function useUsers(identityKey: string) {
   const search = useLocation({ select: (location) => location.searchStr })
-  const [query, setQuery] = useState<UserQuery>({ current: 1, size: 10 })
+  const [query, setQuery] = useState<UserQuery>(() => {
+    const current = Number(new URLSearchParams(search).get('current'))
+    return { current: Number.isSafeInteger(current) && current > 0 ? current : 1, size: 10 }
+  })
   const [revision, refresh] = useReducer((value: number) => value + 1, 0)
   const active = useRef({ identityKey, requestId: 0 })
   const mock500 =
@@ -827,10 +848,7 @@ function UserDirectory({
   }
   const refreshText = english ? 'Refresh' : '刷新'
   return (
-    <section
-      data-testid="manage-user-page"
-      className="flex min-w-0 flex-col gap-4 sm:h-[calc(100dvh-180px)] sm:min-h-[500px]"
-    >
+    <section data-testid="manage-user-page" className="flex min-w-0 flex-col gap-4">
       <UserSearch
         english={english}
         onSearch={(filters) => {
@@ -838,7 +856,7 @@ function UserDirectory({
           load(buildUserQuery({ ...filters, size: query.size, current: 1 }))
         }}
       />
-      <Card data-testid="user-list" className="min-h-0 min-w-0 gap-3 border-0 px-4 py-3 sm:flex-1">
+      <Card data-testid="user-list" className="min-w-0 gap-3 border-0 px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="text-base font-medium">{english ? 'User list' : '用户列表'}</h1>
           <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
@@ -856,7 +874,10 @@ function UserDirectory({
               data-testid="user-batch-delete"
               variant="outline"
               size="sm"
-              className={deleteOutline}
+              className={cn(
+                deleteOutline,
+                'dark:disabled:border-destructive/50 dark:disabled:opacity-90',
+              )}
               disabled={!checkedRowKeys.length || !list.data?.records.length}
               onClick={() => open({ type: 'delete', target: { mode: 'batch', checkedRowKeys } })}
             >
@@ -917,11 +938,8 @@ function UserDirectory({
             />
           </>
         ) : (
-          <div
-            role="status"
-            aria-label={english ? 'Loading users' : '正在加载用户'}
-            className="space-y-2 overflow-hidden"
-          >
+          <div className="space-y-2 overflow-hidden">
+            <output className="sr-only">{english ? 'Loading users' : '正在加载用户'}</output>
             {Array.from({ length: query.size }, (_, index) => (
               <Skeleton key={index} className="h-10" />
             ))}
