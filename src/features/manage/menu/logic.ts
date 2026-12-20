@@ -107,14 +107,14 @@ export function deriveMenuRoute(
   }
 }
 
-export function parseMenuRoute(routePath: string): { basePath: string; pathParam: string } {
+function parseMenuRoute(routePath: string): { basePath: string; pathParam: string } {
   const start = routePath.indexOf('/:')
   return start < 0
     ? { basePath: routePath, pathParam: '' }
     : { basePath: routePath.slice(0, start), pathParam: routePath.slice(start + 2) }
 }
 
-export function composeMenuComponent(input: {
+function composeMenuComponent(input: {
   parentId: number
   menuType: '1' | '2'
   layout: 'base' | 'blank' | null
@@ -126,7 +126,7 @@ export function composeMenuComponent(input: {
   return parts.join('$') || null
 }
 
-export function parseMenuComponent(component: string | null): {
+function parseMenuComponent(component: string | null): {
   layout: 'base' | 'blank' | null
   page: string | null
 } {
