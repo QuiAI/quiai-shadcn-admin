@@ -133,7 +133,7 @@ interface BreadcrumbItem {
 export interface MenuItem extends BreadcrumbItem {
   key: string
   roles?: readonly string[]
-  meta?: { href?: string }
+  meta?: { href?: string; multiTab?: boolean }
   children?: readonly MenuItem[]
 }
 
@@ -251,6 +251,146 @@ export function nextSearchIndex(
 
 export function routePath(pathname: string) {
   return pathname.replace(/[?#].*$/, '').replace(/\/+$/, '') || '/'
+}
+
+export interface LayoutTab {
+  id: string
+  href: string
+  title: string
+  pinned: boolean
+}
+
+export interface LayoutTabState {
+  tabs: LayoutTab[]
+  activeId: string
+}
+
+const homeId = '/home'
+
+export function getTabIdByRoute(href: string, multiTab: boolean): string {
+  const path = routePath(href)
+  if (!multiTab) return path
+  const address = href.replace(/#.*$/, '')
+  const start = address.indexOf('?')
+  if (start < 0) return path
+  const query = new URLSearchParams(address.slice(start + 1))
+  query.sort()
+  return query.size ? path + '?' + query.toString() : path
+}
+
+export function openTab(state: LayoutTabState, tab: LayoutTab): LayoutTabState {
+  const index = state.tabs.findIndex((item) => item.id === tab.id)
+  const tabs = state.tabs.slice()
+  const next = { ...tab, pinned: tab.id === homeId || !!tabs[index]?.pinned || tab.pinned }
+  if (index >= 0) tabs[index] = next
+  else if (tab.id === homeId) tabs.unshift(next)
+  else tabs.push(next)
+  return { tabs, activeId: tab.id }
+}
+
+function retained(tab: LayoutTab) {
+  return tab.id === homeId || tab.pinned
+}
+
+export function getTabActions(
+  tabs: readonly LayoutTab[],
+  targetId: string,
+): readonly {
+  action: 'close' | 'closeOthers' | 'closeLeft' | 'closeRight' | 'closeAll' | 'pin' | 'unpin'
+  disabled: boolean
+}[] {
+  const target = tabs.find((tab) => tab.id === targetId)
+  if (!target) return []
+  const disabled = retained(target)
+  const actions = [
+    { action: 'close', disabled },
+    { action: 'closeOthers', disabled: false },
+    { action: 'closeLeft', disabled },
+    { action: 'closeRight', disabled: false },
+    { action: 'closeAll', disabled: false },
+  ] as const
+  if (targetId === homeId) return actions
+  return [...actions, { action: target.pinned ? 'unpin' : 'pin', disabled: false }]
+}
+
+export function applyTabAction(
+  state: LayoutTabState,
+  targetId: string,
+  action: 'close' | 'closeOthers' | 'closeLeft' | 'closeRight' | 'closeAll' | 'pin' | 'unpin',
+): { state: LayoutTabState; removedTabIds: string[]; activeHref: string } {
+  const { tabs, activeId } = state
+  const activeIndex = tabs.findIndex((tab) => tab.id === activeId)
+  const activeHref = tabs[activeIndex]?.href ?? homeId
+  const option = getTabActions(tabs, targetId).find((item) => item.action === action)
+  if (!option || option.disabled) return { state, removedTabIds: [], activeHref }
+  if (action === 'pin' || action === 'unpin') {
+    const updated = tabs.map((tab) =>
+      tab.id === targetId ? { ...tab, pinned: action === 'pin' } : tab,
+    )
+    return { state: { tabs: updated, activeId }, removedTabIds: [], activeHref }
+  }
+
+  const targetIndex = tabs.findIndex((tab) => tab.id === targetId)
+  const keep = new Set<string>()
+  tabs.forEach((tab, index) => {
+    if (
+      retained(tab) ||
+      (action === 'close' && index !== targetIndex) ||
+      (action === 'closeOthers' && index === targetIndex) ||
+      (action === 'closeLeft' && index >= targetIndex) ||
+      (action === 'closeRight' && index <= targetIndex)
+    ) {
+      keep.add(tab.id)
+    }
+  })
+  const remaining = tabs.filter((tab) => keep.has(tab.id))
+  const removedTabIds = tabs.filter((tab) => !keep.has(tab.id)).map((tab) => tab.id)
+  if (keep.has(activeId)) return { state: { tabs: remaining, activeId }, removedTabIds, activeHref }
+
+  // Look in the original visible order, skipping every tab closed in this operation.
+  const next =
+    tabs.slice(activeIndex + 1).find((tab) => keep.has(tab.id)) ??
+    tabs
+      .slice(0, activeIndex)
+      .reverse()
+      .find((tab) => keep.has(tab.id))
+  return {
+    state: { tabs: remaining, activeId: next?.id ?? homeId },
+    removedTabIds,
+    activeHref: next?.href ?? homeId,
+  }
+}
+
+export function extractTabsByAllRoutes(input: {
+  cached: LayoutTabState | null
+  cachedUserId: string | null
+  currentUserId: string
+  cacheEnabled: boolean
+  accessibleRoutes: readonly { path: string; title: string; multiTab: boolean }[]
+}): LayoutTabState {
+  const { cached, cachedUserId, currentUserId, cacheEnabled, accessibleRoutes } = input
+  const routes = new Map(accessibleRoutes.map((route) => [route.path, route]))
+  const home = {
+    id: homeId,
+    href: homeId,
+    title: routes.get(homeId)?.title ?? '首页',
+    pinned: true,
+  }
+  const tabs = new Map<string, LayoutTab>([[homeId, home]])
+  let activeId = homeId
+  if (cacheEnabled && cachedUserId === currentUserId && Array.isArray(cached?.tabs)) {
+    for (const tab of cached.tabs) {
+      if (typeof tab?.href !== 'string') continue
+      const route = routes.get(routePath(tab.href))
+      if (!route) continue
+      const id = getTabIdByRoute(tab.href, route.multiTab)
+      if (id !== homeId) {
+        tabs.set(id, { id, href: tab.href, title: route.title, pinned: tab.pinned === true })
+      }
+      if (cached.activeId === tab.id) activeId = id
+    }
+  }
+  return { tabs: [...tabs.values()], activeId }
 }
 
 export function resolveMenuPath(menus: readonly MenuItem[], pathname: string): MenuItem[] {

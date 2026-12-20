@@ -1,9 +1,13 @@
-import { Link, useLocation, useNavigate } from '@tanstack/react-router'
+import { useQueryClient } from '@tanstack/react-query'
+import { Link, useLocation, useNavigate, useRouter } from '@tanstack/react-router'
 import {
+  ArrowLeft,
   ArrowRight,
   ChevronDown,
   CircleUserRound,
+  CircleX,
   ExternalLink,
+  FoldHorizontal,
   Fullscreen,
   House,
   Languages,
@@ -17,6 +21,7 @@ import {
   PanelLeftOpen,
   Pin,
   PinOff,
+  RefreshCw,
   Search,
   Settings,
   ShieldCheck,
@@ -24,9 +29,18 @@ import {
   Sprout,
   Sun,
   Users,
+  X,
   type LucideIcon,
 } from 'lucide-react'
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import {
@@ -39,6 +53,13 @@ import {
 } from '@/components/ui/breadcrumb'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -60,11 +81,17 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/s
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useIsMobile } from '@/hooks/use-mobile'
+import { useAuthStore } from '@/sdk'
 import {
+  applyTabAction,
   childMenuWidth,
+  extractTabsByAllRoutes,
   getSiderAndCollapsedWidth,
+  getTabActions,
+  getTabIdByRoute,
   layoutModes,
   nextSearchIndex,
+  openTab,
   resolveBreadcrumbs,
   resolveLayout,
   resolveMenuPath,
@@ -75,11 +102,15 @@ import {
   transitionBreakpoint,
   type LayoutMode,
   type LayoutState,
+  type LayoutTab,
+  type LayoutTabState,
   type MenuItem,
 } from './logic'
 import '@/styles/layout.css'
 
 interface Preferences extends LayoutState {
+  cacheTabs: boolean
+  middleClickClose: boolean
   showSearch: boolean
   showLanguage: boolean
   mixSiderFixed: boolean
@@ -95,6 +126,8 @@ const usePreferences = create<Preferences>()(
       mobile: false,
       drawerOpen: false,
       backup: null,
+      cacheTabs: true,
+      middleClickClose: true,
       showSearch: true,
       showLanguage: true,
       mixSiderFixed: false,
@@ -107,6 +140,8 @@ const usePreferences = create<Preferences>()(
         mode,
         collapsed,
         backup,
+        cacheTabs,
+        middleClickClose,
         mixSiderFixed,
         headerFixed,
         scrollMode,
@@ -114,6 +149,8 @@ const usePreferences = create<Preferences>()(
         showLanguage,
       }) => ({
         ...(backup ?? { mode, collapsed }),
+        cacheTabs,
+        middleClickClose,
         mixSiderFixed,
         headerFixed,
         scrollMode,
@@ -906,7 +943,7 @@ function MenuSearch({
 }
 
 function ThemeSettings({ english }: { english: boolean }) {
-  const { showSearch, showLanguage } = usePreferences()
+  const { showSearch, showLanguage, cacheTabs, middleClickClose } = usePreferences()
   const title = english ? 'Theme settings' : '主题配置'
   return (
     <Sheet>
@@ -927,6 +964,21 @@ function ThemeSettings({ english }: { english: boolean }) {
         className="soybean-ui gap-0 overflow-auto border-border bg-card p-5 text-foreground"
       >
         <SheetTitle className="mb-4">{title}</SheetTitle>
+        <label className="flex items-center justify-between border-t border-border py-4 text-sm">
+          {english ? 'Cache tabs' : '标签栏信息缓存'}
+          <Switch
+            data-testid="layout-tabs-cache-switch"
+            checked={cacheTabs}
+            onCheckedChange={(checked) => usePreferences.setState({ cacheTabs: checked })}
+          />
+        </label>
+        <label className="flex items-center justify-between border-t border-border py-4 text-sm">
+          {english ? 'Middle-click to close tabs' : '中键关闭页签'}
+          <Switch
+            checked={middleClickClose}
+            onCheckedChange={(checked) => usePreferences.setState({ middleClickClose: checked })}
+          />
+        </label>
         <label className="flex items-center justify-between border-t border-border py-4 text-sm">
           {english ? 'Global search' : '全局搜索'}
           <Switch
@@ -963,7 +1015,12 @@ function UserMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button data-testid="layout-user-menu" variant="ghost" className="gap-2 px-2">
+        <Button
+          data-testid="layout-user-menu"
+          aria-label={english ? name + ' · User menu, Sign out' : name + ' · 用户菜单，退出登录'}
+          variant="ghost"
+          className="gap-2 px-2"
+        >
           <span
             aria-hidden="true"
             className="grid size-7 place-items-center rounded-full bg-secondary font-semibold text-primary"
@@ -1006,6 +1063,252 @@ function UserMenu({
   )
 }
 
+interface TabCache {
+  cachedUserId: string | null
+  cached: LayoutTabState | null
+}
+
+const emptyCache: TabCache = { cachedUserId: null, cached: null }
+const tabCache = create<TabCache>()(persist(() => emptyCache, { name: 'globalTabs' }))
+
+// Startup can clear an empty SDK store before restoring a tab-scoped session.
+const unsubscribeTabs = useAuthStore.subscribe(({ token }, previous) => {
+  if (previous.token && !token) tabCache.setState(emptyCache)
+})
+import.meta.hot?.dispose(unsubscribeTabs)
+
+type TabAction = Parameters<typeof applyTabAction>[2]
+type TabRoute = { path: string; title: string; multiTab: boolean; icon: LucideIcon }
+
+function tabRoutes(items: readonly MenuItem[]): TabRoute[] {
+  return items.flatMap((item) => {
+    if (item.children?.length) return tabRoutes(item.children)
+    if (item.meta?.href) return []
+    return [
+      {
+        path: item.path,
+        title: item.label,
+        multiTab: item.meta?.multiTab ?? item.path === '/function/multi-tab',
+        icon: icons[item.key] ?? ListTree,
+      },
+    ]
+  })
+}
+
+function useLayoutTabs(pages: MenuItem[], currentUserId: string) {
+  const router = useRouter()
+  const href = useLocation({ select: (location) => location.href })
+  const cacheEnabled = usePreferences((state) => state.cacheTabs)
+  const accessibleRoutes = useMemo(
+    () => tabRoutes(pages).filter((route) => Object.hasOwn(router.routesByPath, route.path)),
+    [pages, router],
+  )
+  const current = accessibleRoutes.find((route) => route.path === routePath(href))
+  const pageKey = getTabIdByRoute(href, !!current?.multiTab)
+  const [state, setState] = useState(() =>
+    extractTabsByAllRoutes({
+      ...tabCache.getState(),
+      currentUserId,
+      cacheEnabled,
+      accessibleRoutes,
+    }),
+  )
+  const previousCache = useRef(cacheEnabled)
+  useLayoutEffect(() => {
+    const reset = previousCache.current && !cacheEnabled
+    previousCache.current = cacheEnabled
+    setState((previous) => {
+      const valid = extractTabsByAllRoutes({
+        cached: previous,
+        cachedUserId: currentUserId,
+        currentUserId,
+        cacheEnabled: !reset,
+        accessibleRoutes,
+      })
+      if (!current) return valid
+      // The URL also covers explicit deep links, back/forward and hash history.
+      return openTab(valid, {
+        id: pageKey,
+        href,
+        title: current.title,
+        pinned: false,
+      })
+    })
+    if (!current && useAuthStore.getState().token) {
+      void router.navigate({ to: '/home', replace: true })
+    }
+  }, [accessibleRoutes, currentUserId, current, href, pageKey, cacheEnabled, router])
+
+  useLayoutEffect(() => {
+    if (!cacheEnabled) {
+      tabCache.setState(emptyCache)
+      return
+    }
+    function save() {
+      if (useAuthStore.getState().token) {
+        tabCache.setState({ cachedUserId: currentUserId, cached: state })
+      }
+    }
+    save()
+    window.addEventListener('beforeunload', save)
+    return () => window.removeEventListener('beforeunload', save)
+  }, [cacheEnabled, currentUserId, state])
+
+  async function act(targetId: string, action: TabAction) {
+    const { state: next, removedTabIds, activeHref } = applyTabAction(state, targetId, action)
+    setState(next)
+    if (!removedTabIds.length) return
+    if (removedTabIds.includes(state.activeId)) {
+      await router.navigate({ href: activeHref, replace: true })
+    }
+    // A departing match becomes cached only after the replacement navigation.
+    router.clearCache({
+      filter: (match) => {
+        const route = accessibleRoutes.find((item) => item.path === match.pathname)
+        if (!route || match.fullPath !== route.path) return false
+        const url = match.pathname + router.options.stringifySearch(match.search)
+        return removedTabIds.includes(getTabIdByRoute(url, route.multiTab))
+      },
+    })
+  }
+
+  return { state, act, accessibleRoutes, pageKey }
+}
+
+const tabCommands = {
+  close: ['关闭', 'Close', X, 'layout-tab-menu-close'],
+  closeOthers: ['关闭其它', 'Close others', FoldHorizontal, 'layout-tab-menu-close-others'],
+  closeLeft: ['关闭左侧', 'Close to the left', ArrowLeft, 'layout-tab-menu-close-left'],
+  closeRight: ['关闭右侧', 'Close to the right', ArrowRight, 'layout-tab-menu-close-right'],
+  closeAll: ['关闭所有', 'Close all', CircleX, 'layout-tab-menu-close-all'],
+  pin: ['固定', 'Pin', Pin, 'layout-tab-menu-pin'],
+  unpin: ['取消固定', 'Unpin', PinOff, 'layout-tab-menu-pin'],
+} as const
+
+function TabStrip({
+  state,
+  act,
+  accessibleRoutes,
+  english,
+}: ReturnType<typeof useLayoutTabs> & { english: boolean }) {
+  const strip = useRef<HTMLElement>(null)
+  const middleClickClose = usePreferences((prefs) => prefs.middleClickClose)
+  const [targetId, setTargetId] = useState<string | null>(null)
+  useLayoutEffect(() => {
+    const element = strip.current
+    if (!element) return
+    const reveal = () => {
+      const active = element.querySelector('[data-active="true"]')?.getBoundingClientRect()
+      if (!active) return
+      const bounds = element.getBoundingClientRect()
+      if (active.left < bounds.left) element.scrollLeft += active.left - bounds.left
+      else if (active.right > bounds.right) element.scrollLeft += active.right - bounds.right
+    }
+    const wheel = (event: WheelEvent) => {
+      if (event.ctrlKey || !event.deltaY || element.scrollWidth <= element.clientWidth) return
+      event.preventDefault()
+      element.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : 1)
+    }
+    reveal()
+    const observer = new ResizeObserver(reveal)
+    observer.observe(element)
+    element.addEventListener('wheel', wheel, { passive: false })
+    return () => {
+      observer.disconnect()
+      element.removeEventListener('wheel', wheel)
+    }
+  }, [state])
+
+  function renderTab(tab: LayoutTab) {
+    const active = state.activeId === tab.id
+    const path = routePath(tab.href)
+    const route = accessibleRoutes.find((item) => item.path === path)
+    const Icon = route?.icon ?? ListTree
+    const middle = middleClickClose && !tab.pinned
+    return (
+      <ContextMenu key={tab.id} onOpenChange={(open) => setTargetId(open ? tab.id : null)}>
+        <ContextMenuTrigger asChild>
+          <div
+            className="shell-tab relative px-0! data-[active=true]:border-b-2 data-[active=true]:border-primary"
+            data-testid="layout-tab"
+            data-tab-id={tab.id}
+            data-active={active}
+            data-pinned={tab.pinned}
+            onMouseDown={(event) => {
+              if (middle && event.button === 1) event.preventDefault()
+            }}
+            onAuxClick={(event) => {
+              if (!middle || event.button !== 1) return
+              event.preventDefault()
+              void act(tab.id, 'close')
+            }}
+          >
+            <Link
+              to={path}
+              href={tab.href}
+              activeOptions={{ exact: true }}
+              aria-current={active ? 'page' : undefined}
+              title={route?.multiTab ? tab.title + ' · ' + tab.id : tab.title}
+              className="flex h-full items-center gap-2 rounded-t-lg pl-4 whitespace-nowrap outline-offset-[-2px] last:pr-4 focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <Icon className="size-4" />
+              {tab.title}
+              {tab.pinned && tab.id !== '/home' && <Pin className="size-3.5" />}
+            </Link>
+            {!tab.pinned && (
+              <Button
+                data-testid="layout-tab-close"
+                variant="ghost"
+                size="icon-xs"
+                className="mr-2 rounded-full hover:bg-foreground/10"
+                aria-label={(english ? 'Close ' : '关闭') + tab.title}
+                onClick={() => void act(tab.id, 'close')}
+              >
+                <X className="size-3.5" />
+              </Button>
+            )}
+          </div>
+        </ContextMenuTrigger>
+        {targetId === tab.id && (
+          <ContextMenuContent
+            data-testid="layout-tab-context-menu"
+            className="soybean-ui w-44 border-border p-1.5"
+          >
+            {getTabActions(state.tabs, targetId).map(({ action, disabled }) => {
+              const [zh, en, CommandIcon, testId] = tabCommands[action]
+              return (
+                <Fragment key={action}>
+                  {(action === 'pin' || action === 'unpin') && <ContextMenuSeparator />}
+                  <ContextMenuItem
+                    data-testid={testId}
+                    className="h-9 cursor-pointer gap-3"
+                    disabled={disabled}
+                    onSelect={() => void act(targetId, action)}
+                  >
+                    <CommandIcon />
+                    {english ? en : zh}
+                  </ContextMenuItem>
+                </Fragment>
+              )
+            })}
+          </ContextMenuContent>
+        )}
+      </ContextMenu>
+    )
+  }
+
+  return (
+    <nav
+      ref={strip}
+      data-testid="layout-tabs-scroll"
+      aria-label={english ? 'Open pages' : '已打开页面'}
+      className="flex min-w-0 flex-1 gap-1 overflow-x-auto"
+    >
+      {state.tabs.map(renderTab)}
+    </nav>
+  )
+}
+
 interface LayoutProps {
   children: ReactNode
   logout: ReactNode
@@ -1027,7 +1330,7 @@ export function AppLayout(props: LayoutProps) {
   useLayoutEffect(() => {
     if (ready) usePreferences.setState((state) => transitionBreakpoint(state, mobile))
   }, [ready, mobile])
-  return ready ? <Shell {...props} /> : null
+  return ready ? <Shell key={props.username} {...props} /> : null
 }
 
 function Shell({
@@ -1035,7 +1338,6 @@ function Shell({
   menus,
   accountPages,
   username,
-  tabs,
   english,
   dark,
   logout,
@@ -1045,6 +1347,8 @@ function Shell({
   const { headerFixed, scrollMode, mode, collapsed, mobile, showSearch, showLanguage } =
     usePreferences()
   const [contentFull, setContentFull] = useState(false)
+  const [revision, setRevision] = useState(0)
+  const queryClient = useQueryClient()
   const account = useRef<HTMLDivElement>(null)
 
   const pathname = useLocation({ select: (location) => routePath(location.pathname) })
@@ -1052,16 +1356,10 @@ function Shell({
   const [selectedParent, setSelectedParent] = useState<string>()
   useLayoutEffect(() => setSelectedParent(undefined), [pathname, mode, mobile])
   const shell = useRef<HTMLDivElement>(null)
-  const tabBar = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     closeDrawer()
     shell.current?.scrollTo(0, 0)
   }, [pathname])
-  useLayoutEffect(() => {
-    tabBar.current
-      ?.querySelector('[data-active="true"]')
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [pathname, mobile, mode, collapsed, english, tabs])
   const parent = menus.find((item) => item.key === selectedParent)
   const branch = parent ? [parent] : resolveMenuPath(menus, pathname)
   const config = resolveLayout(mode, !!branch[0]?.children?.length, mobile)
@@ -1075,10 +1373,9 @@ function Shell({
     else void navigate({ to })
   }
   const navigation = { menus, branch, config, select, english }
-  const pages = [...menus, ...accountPages]
-  const openTabs = [...new Set(['/home', ...tabs, pathname])]
-    .map((path) => resolveMenuPath(pages, path).at(-1))
-    .filter((item): item is MenuItem => !!item && !item.children && !item.meta?.href)
+  const pages = useMemo(() => [...menus, ...accountPages], [menus, accountPages])
+  const tabs = useLayoutTabs(pages, username)
+  const refreshLabel = english ? 'Refresh page' : '刷新页面'
   const themeLabel = english ? 'Toggle theme' : '切换明暗主题'
   const contentLabel = contentFull
     ? english
@@ -1163,46 +1460,42 @@ function Shell({
             />
           </div>
         </header>
-        <div data-testid="layout-tabs" className="shell-tabs">
-          <nav
-            ref={tabBar}
-            aria-label={english ? 'Open pages' : '已打开页面'}
-            className="flex min-w-0 flex-1 gap-1 overflow-x-auto"
-          >
-            {openTabs.map((item) => {
-              const Icon = icons[item.key] ?? House
-              return (
-                <Link
-                  key={item.path}
-                  to={item.path}
-                  className="shell-tab"
-                  data-active={item.path === pathname}
-                >
-                  <Icon className="size-4" />
-                  {item.label}
-                </Link>
-              )
-            })}
-            {!openTabs.some((item) => item.path === pathname) && (
-              <span className="shell-tab" data-active="true">
-                {pathname.slice(1)}
-              </span>
-            )}
-          </nav>
-          {!mobile && <LayoutControls mode={config.mode} english={english} />}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            data-testid="layout-content-fullscreen-toggle"
-            aria-label={contentLabel}
-            aria-pressed={contentFull}
-            title={contentLabel}
-            onClick={() => setContentFull((full) => !full)}
-          >
-            {contentFull ? <Minimize /> : <Fullscreen />}
-          </Button>
+        <div ref={account} hidden>
+          {logout}
         </div>
-        <div className="shell-body" key={pathname}>
+        <div data-testid="layout-tabs" className="shell-tabs">
+          <TabStrip {...tabs} english={english} />
+          {!mobile && <LayoutControls mode={config.mode} english={english} />}
+          <div className="flex shrink-0 items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              data-testid="layout-tabs-refresh"
+              aria-label={refreshLabel}
+              title={refreshLabel}
+              onClick={() => {
+                setRevision((value) => value + 1)
+                void queryClient.refetchQueries({ type: 'active' })
+              }}
+            >
+              <RefreshCw />
+            </Button>
+            <span className="inline-flex" data-testid="layout-content-fullscreen-toggle">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                data-testid="layout-tabs-content-fullscreen"
+                aria-label={contentLabel}
+                aria-pressed={contentFull}
+                title={contentLabel}
+                onClick={() => setContentFull((full) => !full)}
+              >
+                {contentFull ? <Minimize /> : <Fullscreen />}
+              </Button>
+            </span>
+          </div>
+        </div>
+        <div className="shell-body" key={tabs.pageKey + ':' + revision}>
           <main data-testid="layout-content" className="shell-content min-w-0 flex-1 p-4">
             {children}
           </main>
@@ -1211,9 +1504,6 @@ function Shell({
             className="flex min-h-12 shrink-0 flex-wrap items-center justify-center gap-x-6 bg-card px-3 py-1 text-sm text-muted-foreground"
           >
             <span>Copyright MIT © 2021 Soybean</span>
-            <div ref={account} className="flex items-center gap-3 text-foreground">
-              {logout}
-            </div>
           </footer>
         </div>
       </div>
