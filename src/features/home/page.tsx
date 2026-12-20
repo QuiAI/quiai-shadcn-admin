@@ -224,8 +224,8 @@ function ChartPanel({
     const element = host.current
     const chart = instance.current
     if (!element || !chart) return
-    const isCompact = () => element.clientWidth < (kind === 'trend' ? 500 : 380)
-    let compact = isCompact()
+    const compactWidth = kind === 'trend' ? 500 : 380
+    let compact = element.clientWidth < compactWidth
     const render = () => {
       const styles = getComputedStyle(element)
       const color = (token: string) => styles.getPropertyValue(token).trim()
@@ -239,18 +239,29 @@ function ChartPanel({
       setHidden(new Set(items.filter((item) => !selected[item[locale]]).map((item) => item.key)))
     }
     chart.on('legendselectchanged', remember)
+    // Coalesce notifications and keep chart writes out of the observer's layout cycle.
+    let frame: number | null = null
     const size = new ResizeObserver(() => {
-      chart.resize()
-      if (compact !== isCompact()) {
-        compact = isCompact()
-        render()
-      }
+      if (frame !== null) return
+      frame = requestAnimationFrame(() => {
+        frame = null
+        const { clientWidth: width, clientHeight: height } = element
+        if (Math.abs(width - chart.getWidth()) < 2 && Math.abs(height - chart.getHeight()) < 2)
+          return
+        chart.resize({ width, height })
+        const nextCompact = width < compactWidth
+        if (compact !== nextCompact) {
+          compact = nextCompact
+          render()
+        }
+      })
     })
     size.observe(element)
     const theme = new MutationObserver(render)
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
     return () => {
       size.disconnect()
+      if (frame !== null) cancelAnimationFrame(frame)
       theme.disconnect()
       if (!chart.isDisposed()) chart.off('legendselectchanged', remember)
     }
