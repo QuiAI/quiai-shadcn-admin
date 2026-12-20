@@ -1,7 +1,8 @@
 import { ShieldCheck, Sprout } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
-import { cn, useAuthStore, type PermissionCode } from '@/sdk'
+import { useAuthStore, type PermissionCode } from '@/sdk'
 
 const permissionLabels: Record<PermissionCode, [string, string]> = {
   'admin:all': ['全部权限', 'Full access'],
@@ -11,48 +12,49 @@ const permissionLabels: Record<PermissionCode, [string, string]> = {
 }
 
 interface HomeProps {
-  username: string
+  userName: string
+  roles: string[]
   role: string
   english: boolean
-  dark: boolean
   children: ReactNode
 }
 
-export function HomePage({ username, role, english, dark, children }: HomeProps) {
+export function HomePage({ userName, roles, role, english, children }: HomeProps) {
   const permissions = useAuthStore((state) => state.permissions)
   return (
-    <div
-      className={cn(
-        'min-h-dvh',
-        dark ? 'bg-foreground text-primary-foreground scheme-dark' : 'bg-muted text-foreground',
-      )}
-    >
-      <header className="flex items-center justify-between border-b border-current/10 px-4 py-3 sm:px-8">
-        <div className="flex items-center gap-2 font-semibold">
+    <div data-testid="home-page" className="soybean-ui min-h-dvh bg-muted text-foreground">
+      <header className="flex items-center justify-between border-b border-border bg-card px-4 py-3 sm:px-8">
+        <div className="flex items-center gap-2 font-semibold text-primary">
           <Sprout aria-hidden="true" />
           {english ? 'Soybean Admin' : 'Soybean 管理系统'}
         </div>
         {children}
       </header>
-      <main data-testid="template-home" className="mx-auto max-w-3xl px-4 py-10">
+      <main className="mx-auto max-w-3xl px-4 py-10">
         <h1 className="mb-6 text-2xl font-semibold">{english ? 'Home' : '首页'}</h1>
-        <Card
-          className={cn(
-            'border-border',
-            dark && 'border-primary-foreground/15 bg-primary text-primary-foreground',
-          )}
-        >
-          <CardHeader className="flex items-center gap-3">
-            <ShieldCheck className="size-6" aria-hidden="true" />
-            <h2 className="text-lg font-semibold">{username}</h2>
-            <span className="text-sm opacity-75">{role}</span>
+        <Card className="border-border">
+          <CardHeader className="flex flex-wrap items-center gap-3">
+            <ShieldCheck className="size-6 text-primary" aria-hidden="true" />
+            <h2 data-testid="home-username" className="text-lg font-semibold">
+              {userName}
+            </h2>
+            <div data-testid="home-roles" className="flex flex-wrap items-center gap-2 text-sm">
+              {role}
+              {roles.map((code) => (
+                <Badge key={code} variant="secondary">
+                  {code}
+                </Badge>
+              ))}
+            </div>
           </CardHeader>
           <CardContent className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="mr-2">{english ? 'Permissions' : '当前权限'}</span>
+            <span className="mr-2 text-muted-foreground">
+              {english ? 'Permissions' : '当前权限'}
+            </span>
             {permissions.map((code) => (
-              <span key={code} className="rounded-md bg-current/5 px-3 py-1">
+              <Badge key={code} variant="outline">
                 {permissionLabels[code][english ? 1 : 0]}
-              </span>
+              </Badge>
             ))}
           </CardContent>
         </Card>

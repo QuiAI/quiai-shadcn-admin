@@ -5,12 +5,11 @@ import { createRoot } from 'react-dom/client'
 import { ErrorBoundary } from 'react-error-boundary'
 import { Toaster } from 'sonner'
 import { ErrorFallback } from '@/components/ui/ErrorFallback'
-import { restoreSession, useLoginStore } from '@/features/login/logic'
+import { passwordPath, restoreSession, useLoginStore } from '@/features/login/logic'
 import { router } from '@/router'
 import { initTelemetry, telemetry, useAuthStore } from '@/sdk'
 import '@/styles/globals.css'
-
-initTelemetry()
+import '@/styles/login.css'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -31,15 +30,17 @@ function Application() {
   return (
     <>
       <RouterProvider router={router} />
-      <Toaster theme={dark ? 'dark' : 'light'} position="top-right" />
+      <Toaster theme={dark ? 'dark' : 'light'} position="bottom-center" />
     </>
   )
 }
 
 async function start(rootEl: HTMLElement) {
-  // The read-only SDK initializes anonymous sessions with order:read.
+  // Discard SDK defaults and persisted grants before any asynchronous startup work.
   const { token, clearSession } = useAuthStore.getState()
   if (typeof token !== 'string' || !token.trim()) clearSession()
+  else useAuthStore.setState({ permissions: [] })
+  initTelemetry()
 
   if (!import.meta.env.VITE_API_BASE) {
     const { startMocking } = await import('@/mocks/browser')
@@ -51,12 +52,12 @@ async function start(rootEl: HTMLElement) {
   // Both explicit sign-out and an SDK 401 terminate the active session.
   const unsubscribe = useAuthStore.subscribe((state, previous) => {
     if (state.token?.trim()) return
-    if (state.permissions.length) state.clearSession()
-    if (!previous.token) return
+    if (state.permissions.length || state.token !== null) state.clearSession()
+    if (!previous.token?.trim()) return
     useLoginStore.setState({ profile: null })
     queryClient.clear()
     router.clearCache()
-    void router.navigate({ to: '/login/pwd-login', search: {}, replace: true })
+    void router.navigate({ to: passwordPath, search: {}, replace: true })
   })
   import.meta.hot?.dispose(unsubscribe)
 

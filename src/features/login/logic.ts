@@ -3,29 +3,49 @@ import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { fetchClient, useAuthStore } from '@/sdk'
 
-function changedUser(previousUserId?: string, currentUserId?: string) {
-  return Boolean(previousUserId && currentUserId && previousUserId !== currentUserId)
-}
+export const loginViews = {
+  password: { path: 'pwd-login', zh: '密码登录', en: 'Password login' },
+  code: {
+    path: 'code-login',
+    zh: '验证码登录',
+    en: 'Code login',
+    hint: '演示环境不发送验证码。请返回密码登录，选择快捷身份登录。',
+    hintEn: 'Codes are unavailable in this demo. Choose an account on the password login page.',
+  },
+  register: {
+    path: 'register',
+    zh: '注册账号',
+    en: 'Register',
+    hint: '体验系统无需注册。返回密码登录后，可选择超级管理员、管理员或普通用户。',
+    hintEn: 'No registration is needed. Return to password login to choose an account.',
+  },
+  reset: {
+    path: 'reset-pwd',
+    zh: '重置密码',
+    en: 'Reset password',
+    hint: '演示账号使用固定密码。返回密码登录后，点击快捷身份即可登录。',
+    hintEn: 'Demo passwords are fixed. Return to password login and choose an account.',
+  },
+} as const
 
-export function resolveLoginRedirect(
-  redirect?: string,
-  previousUserId?: string,
-  currentUserId?: string,
-): string {
+export const passwordPath = `/login/${loginViews.password.path}` as const
+
+export function resolveLoginRedirect(value?: string): string {
   if (
-    changedUser(previousUserId, currentUserId) ||
-    !redirect?.startsWith('/') ||
-    redirect.startsWith('//') ||
-    redirect.includes('\\')
+    typeof value !== 'string' ||
+    !value.startsWith('/') ||
+    value.startsWith('//') ||
+    value.includes('\\')
   ) {
     return '/home'
   }
 
   try {
-    const url = new URL(redirect, 'https://localhost')
+    const url = new URL(value, 'https://localhost')
     const path = decodeURIComponent(url.pathname)
     if (
       url.origin !== 'https://localhost' ||
+      path === '/' ||
       path.startsWith('//') ||
       path.includes('\\') ||
       /^\/login(?:[/?#]|$)/i.test(path)
@@ -39,18 +59,20 @@ export function resolveLoginRedirect(
 }
 
 export const loginSchema = z.object({
-  username: z.string().trim().min(1, '请输入用户名'),
-  password: z.string().min(1, '请输入密码'),
+  username: z
+    .string()
+    .min(1, '请输入用户名')
+    .regex(
+      /^[\u4E00-\u9FA5a-zA-Z0-9_-]{4,16}$/,
+      '用户名须为 4–16 位中文、字母、数字、下划线或短横线',
+    ),
+  password: z
+    .string()
+    .min(1, '请输入密码')
+    .regex(/^\w{6,18}$/, '密码须为 6–18 位字母、数字或下划线'),
 })
 
 export type Credentials = z.infer<typeof loginSchema>
-
-export const defaultAccount = {
-  userId: 'soybean',
-  role: 'super-admin',
-  username: 'Soybean',
-  password: '123456',
-} as const
 
 export const demoAccounts = [
   { userId: 'super', role: 'super-admin', username: 'Super', password: '123456' },
@@ -58,10 +80,17 @@ export const demoAccounts = [
   { userId: 'user', role: 'user', username: 'User', password: '123456' },
 ] as const
 
+export const roleCodes = {
+  'super-admin': 'R_SUPER',
+  admin: 'R_ADMIN',
+  user: 'R_USER',
+} as const
+
 const profileSchema = z.object({
   userId: z.string().trim().min(1),
   username: z.string().trim().min(1),
   role: z.enum(['super-admin', 'admin', 'user']),
+  roles: z.array(z.string().min(1)).min(1).optional(),
   permissions: z.array(z.enum(['order:read', 'order:write', 'order:delete', 'admin:all'])),
 })
 type Profile = z.infer<typeof profileSchema>
@@ -73,16 +102,18 @@ export const useLoginStore = create(
       english: false,
       username: '',
       previousUserId: '',
+      tabs: [] as string[],
       profile: null as Profile | null,
     }),
     {
       name: 'soybean-login-preferences',
       // Retain the last identity for comparison, never trust a persisted profile.
-      partialize: ({ dark, english, username, previousUserId }) => ({
+      partialize: ({ dark, english, username, previousUserId, tabs }) => ({
         dark,
         english,
         username,
         previousUserId,
+        tabs,
       }),
     },
   ),
@@ -126,24 +157,31 @@ async function loadSession(token: string) {
     headers: { Authorization: `Bearer ${token}` },
   })
   const profile = profileSchema.parse(data)
-  useLoginStore.setState({ profile, previousUserId: profile.userId })
+  const { previousUserId } = useLoginStore.getState()
+  const switched = Boolean(previousUserId && previousUserId !== profile.userId)
+  useLoginStore.setState({
+    profile,
+    previousUserId: profile.userId,
+    ...(switched && { tabs: [], username: '' }),
+  })
   useAuthStore.getState().setSession(token, profile.permissions)
-  return profile
+  return { username: profile.username, switched }
 }
 
 export async function restoreSession() {
-  // Prefer a remembered session, otherwise check only the current tab.
-  if (!useAuthStore.getState().token && tabStorage && useAuthStore.persist) {
-    useAuthStore.persist.setOptions({ storage: tabStorage })
-    await useAuthStore.persist.rehydrate()
-  }
-  const { token } = useAuthStore.getState()
-  if (typeof token !== 'string' || !token.trim()) {
-    clearSession()
-    return
-  }
-  useAuthStore.setState({ permissions: [] })
   try {
+    // Never import grants from a saved tab. Only /auth/me can restore them.
+    let { token } = useAuthStore.getState()
+    const name = useAuthStore.persist?.getOptions().name
+    if (!token && tabStorage && name) {
+      const saved = await tabStorage.getItem(name)
+      token = saved?.state.token ?? null
+      useAuthStore.persist.setOptions({ storage: tabStorage })
+    }
+    if (typeof token !== 'string' || !token.trim()) {
+      clearSession()
+      return
+    }
     await loadSession(token)
   } catch {
     clearSession()
@@ -154,14 +192,13 @@ export async function login(credentials: Credentials, remember: boolean, redirec
   const { data, response } = await fetchClient.POST('/api/v1/auth/login', { body: credentials })
   if (response.status === 401) return null
   if (!data?.token?.trim()) throw new Error('未获取到登录凭证')
-  const { previousUserId } = useLoginStore.getState()
   const storage = remember ? rememberedStorage : tabStorage
   if (storage) useAuthStore.persist?.setOptions({ storage })
-  const { userId, username } = await loadSession(data.token)
+  const { switched, username } = await loadSession(data.token)
   useLoginStore.setState({ username: remember ? username : '' })
   return {
     username,
-    switched: changedUser(previousUserId, userId),
-    destination: resolveLoginRedirect(redirect, previousUserId, userId),
+    switched,
+    destination: switched ? '/home' : resolveLoginRedirect(redirect),
   }
 }

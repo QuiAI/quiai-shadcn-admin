@@ -1,8 +1,11 @@
 import { HttpResponse, http } from 'msw'
-import { defaultAccount, demoAccounts, loginSchema } from '@/features/login/logic'
+import { demoAccounts, loginSchema, roleCodes } from '@/features/login/logic'
 import type { PermissionCode } from '@/sdk'
 
-const accounts = [defaultAccount, ...demoAccounts]
+const accounts = [
+  { userId: 'soybean', role: 'super-admin', username: 'Soybean', password: '123456' },
+  ...demoAccounts,
+] as const
 const permissions: Record<(typeof accounts)[number]['role'], PermissionCode[]> = {
   'super-admin': ['admin:all'],
   admin: ['order:read', 'order:write'],
@@ -48,7 +51,13 @@ export const handlers = [
     const account = accounts.find(({ userId }) => authorization === `Bearer demo-${userId}`)
     if (!account) return HttpResponse.json({ message: '登录已失效' }, { status: 401 })
     const { userId, username, role } = account
-    return HttpResponse.json({ userId, username, role, permissions: permissions[role] })
+    return HttpResponse.json({
+      userId,
+      username,
+      role,
+      roles: [roleCodes[role]],
+      permissions: permissions[role],
+    })
   }),
   http.get('/api/v1/orders', ({ request }) => {
     const url = new URL(request.url)

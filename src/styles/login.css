@@ -1,0 +1,150 @@
+.soybean-ui {
+  color-scheme: light;
+  --color-card: #fff;
+  --color-background: var(--color-card);
+  --color-popover: var(--color-card);
+  --color-foreground: #222c45;
+  --color-card-foreground: var(--color-foreground);
+  --color-popover-foreground: var(--color-foreground);
+  --color-primary: #465bdd;
+  --color-primary-foreground: #fff;
+  --color-muted: #f5f7fd;
+  --color-muted-foreground: #63708a;
+  --color-secondary: #eef2ff;
+  --color-secondary-foreground: #394fc5;
+  --color-accent: var(--color-secondary);
+  --color-accent-foreground: var(--color-secondary-foreground);
+  --color-border: #dfe4ef;
+  --color-input: #cdd5e4;
+  --color-ring: var(--color-primary);
+  --color-destructive: #be304c;
+  --login-sky: #eaf2ff;
+  --login-mist: #f7f8ff;
+  --login-wave: #aabaff;
+  --login-crest: #c3e4ff;
+  --login-shadow: rgb(48 69 145 / 13%);
+}
+
+.dark .soybean-ui {
+  color-scheme: dark;
+  --color-card: #1b2234;
+  --color-foreground: #f1f4ff;
+  --color-primary: #a6b5ff;
+  --color-primary-foreground: #111a3b;
+  --color-muted: #101523;
+  --color-muted-foreground: #b3bed6;
+  --color-secondary: #2b3552;
+  --color-secondary-foreground: #c6d2ff;
+  --color-border: #3b4762;
+  --color-input: #566581;
+  --color-destructive: #ff99a8;
+  --login-sky: #10182d;
+  --login-mist: #0c1020;
+  --login-wave: #283967;
+  --login-crest: #1b3554;
+  --login-shadow: rgb(0 0 0 / 30%);
+}
+
+.login-background {
+  background: linear-gradient(135deg, var(--login-sky), var(--login-mist) 55%, var(--login-sky));
+}
+
+/* Two broad sweeps with a translucent crest on each edge. */
+.login-waves,
+.login-waves::before,
+.login-waves::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.login-waves {
+  z-index: -1;
+  overflow: hidden;
+}
+
+.login-waves::before,
+.login-waves::after {
+  content: '';
+  background: linear-gradient(125deg, var(--login-wave), var(--login-crest) 54%, transparent 80%);
+  opacity: 0.6;
+  clip-path: ellipse(75% 51% at 0 0);
+  clip-path: shape(
+    from 0 0,
+    hline to 84%,
+    curve to 48% 17% with 67% 1% / 63% 19%,
+    curve to 0 58% with 23% 13% / 18% 53%,
+    close
+  );
+}
+
+.login-waves::after {
+  transform: rotate(180deg) scaleX(1.16);
+}
+
+.login-background::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  content: '';
+  pointer-events: none;
+  background: linear-gradient(135deg, var(--login-crest), var(--login-wave));
+  opacity: 0.35;
+  clip-path: shape(
+    from 0 0,
+    hline to 68%,
+    curve to 0 41% with 38% 25% / 29% 4%,
+    close,
+    move to 100% 100%,
+    hline to 24%,
+    curve to 100% 52% with 48% 67% / 78% 99%,
+    close
+  );
+}
+
+.login-card {
+  width: min(100%, 448px);
+  box-shadow:
+    0 16px 56px var(--login-shadow),
+    0 2px 8px var(--login-shadow);
+}
+
+.soybean-logo {
+  display: grid;
+  width: 48px;
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 34% 34% 34% 12%;
+  color: var(--color-primary-foreground);
+  background: var(--color-primary);
+}
+
+.login-title {
+  color: var(--color-primary);
+  font-size: 28px;
+  line-height: 1.25;
+}
+
+.login-field-icon {
+  position: absolute;
+  top: 11px;
+  left: 12px;
+  width: 18px;
+  height: 18px;
+  color: var(--color-muted-foreground);
+  pointer-events: none;
+}
+
+@media (width < 480px) {
+  .login-card {
+    width: min(100%, 348px);
+  }
+
+  .soybean-logo {
+    width: 36px;
+  }
+
+  .login-title {
+    font-size: clamp(16px, 5vw, 20px);
+  }
+}

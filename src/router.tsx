@@ -8,8 +8,14 @@ import {
 } from '@tanstack/react-router'
 import { z } from 'zod'
 import { HomePage } from '@/features/home/page'
-import { resolveLoginRedirect, useLoginStore } from '@/features/login/logic'
-import { LoginShell, LoginEntry, Logout, PasswordLogin, roleLabels } from '@/features/login/page'
+import {
+  loginViews,
+  passwordPath,
+  resolveLoginRedirect,
+  roleCodes,
+  useLoginStore,
+} from '@/features/login/logic'
+import { LoginShell, LoginEntry, Logout, roleLabels } from '@/features/login/page'
 import { useAuthStore } from '@/sdk'
 
 const rootRoute = createRootRoute({ component: Outlet })
@@ -42,21 +48,15 @@ const loginIndexRoute = createRoute({
   getParentRoute: () => loginRoute,
   path: '/',
   beforeLoad: ({ search }) => {
-    throw redirect({ to: '/login/pwd-login', search, replace: true })
+    throw redirect({ to: passwordPath, search, replace: true })
   },
 })
 
-const passwordRoute = createRoute({
-  getParentRoute: () => loginRoute,
-  path: 'pwd-login',
-  component: PasswordLogin,
-})
-
-const alternateRoutes = (['reset-pwd', 'code-login', 'register'] as const).map((path) =>
+const loginRoutes = Object.values(loginViews).map((view) =>
   createRoute({
     getParentRoute: () => loginRoute,
-    path,
-    component: () => <LoginEntry entry={path} />,
+    path: view.path,
+    component: () => <LoginEntry view={view} />,
   }),
 )
 
@@ -74,22 +74,26 @@ const homeRoute = createRoute({
   beforeLoad: ({ location }) => {
     if (!authenticated()) {
       throw redirect({
-        to: '/login/pwd-login',
+        to: passwordPath,
         search: { redirect: location.href },
         replace: true,
       })
     }
   },
+  onEnter: ({ pathname }) => {
+    const { tabs } = useLoginStore.getState()
+    if (!tabs.includes(pathname)) useLoginStore.setState({ tabs: [...tabs, pathname] })
+  },
   component: function Home() {
-    const { profile, english, dark } = useLoginStore()
+    const { profile, english } = useLoginStore()
     if (!profile) return null
     const role = roleLabels[profile.role]
     return (
       <HomePage
-        username={profile.username}
+        userName={profile.username}
+        roles={profile.roles ?? [roleCodes[profile.role]]}
         role={english ? role.en : role.zh}
         english={english}
-        dark={dark}
       >
         <Logout />
       </HomePage>
@@ -100,7 +104,7 @@ const homeRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   indexRoute,
   homeRoute,
-  loginRoute.addChildren([loginIndexRoute, passwordRoute, ...alternateRoutes]),
+  loginRoute.addChildren([loginIndexRoute, ...loginRoutes]),
 ])
 
 export const router = createRouter({
