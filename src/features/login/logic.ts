@@ -30,22 +30,14 @@ export const loginViews = {
 
 export const passwordPath = `/login/${loginViews.password.path}` as const
 export const protectedPaths = { home: '/home', profile: '/profile' } as const
-// The router supplies its live matcher after building the tree. Until then only
-// the login module's own destinations are available (e.g. standalone session tests).
-let matchesProtectedRoute = (path: string) =>
-  Object.values(protectedPaths).some((value) => value === path)
-
-export function bindLoginRedirectMatcher(matches: (pathname: string) => boolean) {
-  matchesProtectedRoute = matches
-}
+const redirectPaths = new Set<string>(Object.values(protectedPaths))
 
 export function resolveLoginRedirect(value?: string): string {
   if (
     typeof value !== 'string' ||
     !value.startsWith('/') ||
     value.startsWith('//') ||
-    value.includes('\\') ||
-    /[\r\n\t]/.test(value)
+    value.includes('\\')
   ) {
     return protectedPaths.home
   }
@@ -53,12 +45,7 @@ export function resolveLoginRedirect(value?: string): string {
   try {
     const url = new URL(value, 'https://localhost')
     const path = url.pathname.replace(/\/$/, '')
-    if (
-      url.origin !== 'https://localhost' ||
-      path.startsWith('//') ||
-      /%2f|%5c/i.test(path) ||
-      !matchesProtectedRoute(path)
-    ) {
+    if (url.origin !== 'https://localhost' || !redirectPaths.has(path)) {
       return protectedPaths.home
     }
     return url.pathname + url.search + url.hash

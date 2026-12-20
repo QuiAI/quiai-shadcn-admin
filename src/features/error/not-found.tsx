@@ -96,15 +96,7 @@ function drawScene(canvas: HTMLCanvasElement) {
   line(fabric, 3, 'M234 217 l-16 2 M239 205 l-16 -12 M250 198 l-4 -16')
 }
 
-export function NotFoundPage({
-  english,
-  dark,
-  homePath,
-}: {
-  english: boolean
-  dark: boolean
-  homePath: string
-}) {
+export function NotFoundPage({ english, dark }: { english: boolean; dark: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     // Application applies the theme to the document in its own effect.
@@ -160,7 +152,7 @@ export function NotFoundPage({
             : '页面不存在，请检查访问地址。'}
         </p>
         <Button asChild>
-          <Link to={homePath} replace data-testid="not-found-back-home">
+          <Link to="/home" replace data-testid="not-found-back-home">
             {english ? 'Back to home' : '返回首页'}
           </Link>
         </Button>
