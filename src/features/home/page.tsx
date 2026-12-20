@@ -224,13 +224,13 @@ function ChartPanel({
     const element = host.current
     const chart = instance.current
     if (!element || !chart) return
-    const isCompact = () => element.clientWidth < (kind === 'trend' ? 500 : 380)
-    let compact = isCompact()
-    const render = () => {
+    const breakpoint = kind === 'trend' ? 500 : 380
+    let compact = chart.getWidth() < breakpoint
+    const render = (lazyUpdate = false) => {
       const styles = getComputedStyle(element)
       const color = (token: string) => styles.getPropertyValue(token).trim()
       const option = homeChartOptions(kind, data, english, compact, color, hidden)
-      chart.setOption(option, { notMerge: true })
+      chart.setOption(option, { notMerge: true, lazyUpdate })
     }
     render()
     // ECharts reports translated names. Keep selections by key across locale and palette changes.
@@ -239,18 +239,29 @@ function ChartPanel({
       setHidden(new Set(items.filter((item) => !selected[item[locale]]).map((item) => item.key)))
     }
     chart.on('legendselectchanged', remember)
-    const size = new ResizeObserver(() => {
-      chart.resize()
-      if (compact !== isCompact()) {
-        compact = isCompact()
-        render()
+    let frame: number | null = null
+    const resize = () => {
+      frame = null
+      const { width, height } = element.getBoundingClientRect()
+      // Compare with the canvas, so successive sub-pixel changes accumulate.
+      if (Math.abs(width - chart.getWidth()) < 2 && Math.abs(height - chart.getHeight()) < 2) return
+      const nextCompact = width < breakpoint
+      if (compact !== nextCompact) {
+        compact = nextCompact
+        // Let resize apply the new layout in the same update.
+        render(true)
       }
+      chart.resize({ width, height })
+    }
+    const size = new ResizeObserver(() => {
+      if (frame === null) frame = requestAnimationFrame(resize)
     })
     size.observe(element)
-    const theme = new MutationObserver(render)
+    const theme = new MutationObserver(() => render())
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
     return () => {
       size.disconnect()
+      if (frame !== null) cancelAnimationFrame(frame)
       theme.disconnect()
       if (!chart.isDisposed()) chart.off('legendselectchanged', remember)
     }
