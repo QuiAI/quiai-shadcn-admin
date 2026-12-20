@@ -1,6 +1,6 @@
 # QuiAI Shadcn Admin
 
-[登录演示](https://quiai.github.io/quiai-shadcn-admin/#/login/pwd-login) · [部署版本](https://quiai.github.io/quiai-shadcn-admin/version.json) · [Actions](https://github.com/QuiAI/quiai-shadcn-admin/actions/workflows/pages.yml)
+[Vercel 正式站](https://quiteer-shadcn-admin.vercel.app/login/pwd-login) · [GitHub Pages 演示](https://quiai.github.io/quiai-shadcn-admin/#/login/pwd-login) · [Pages 部署版本](https://quiai.github.io/quiai-shadcn-admin/version.json) · [Actions](https://github.com/QuiAI/quiai-shadcn-admin/actions/workflows/pages.yml)
 
 这是基于 quiai-react-template 的公开演示。使用快捷身份和模拟数据，请勿输入真实凭据。公开预览环境保持 `VITE_API_BASE` 未设置。
 
