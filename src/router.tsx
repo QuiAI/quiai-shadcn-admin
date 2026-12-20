@@ -7,8 +7,18 @@ import {
   redirect,
 } from '@tanstack/react-router'
 import { z } from 'zod'
+import { ErrorPage } from '@/features/error/page'
 import { HomePage } from '@/features/home/page'
 import {
+  applicationMenus,
+  filterMenuByRoles,
+  resolveMenuPath,
+  resolveNavigation,
+  routePath,
+} from '@/features/layout/logic'
+import { AppLayout } from '@/features/layout/page'
+import {
+  demoAccounts,
   loginViews,
   passwordPath,
   resolveLoginRedirect,
@@ -16,18 +26,29 @@ import {
   useLoginStore,
 } from '@/features/login/logic'
 import { LoginShell, LoginEntry, Logout, roleLabels } from '@/features/login/page'
+import { ManagePage } from '@/features/manage/page'
 import { useAuthStore } from '@/sdk'
 
 const rootRoute = createRootRoute({ component: Outlet })
 
-function authenticated() {
-  return Boolean(useAuthStore.getState().token?.trim() && useLoginStore.getState().profile)
+function profileRoles(profile: ReturnType<typeof useLoginStore.getState>['profile']) {
+  return profile ? (profile.roles ?? [roleCodes[profile.role]]) : []
+}
+
+function navigation(pathname: string) {
+  const { profile } = useLoginStore.getState()
+  return resolveNavigation({
+    pathname,
+    authenticated: Boolean(useAuthStore.getState().token?.trim() && profile),
+    roles: profileRoles(profile),
+    menus: applicationMenus(false),
+  })
 }
 
 function registeredDestination(value?: string): string {
   const target = resolveLoginRedirect(value)
-  const path = new URL(target, 'https://localhost').pathname.replace(/\/$/, '') || '/'
-  return Object.hasOwn(router.routesByPath, path) ? target : '/home'
+  const path = routePath(target)
+  return Object.hasOwn(router.routesByPath, path) && path !== '/$' ? target : '/home'
 }
 
 const loginRoute = createRoute({
@@ -35,11 +56,8 @@ const loginRoute = createRoute({
   path: '/login',
   validateSearch: z.object({ redirect: z.string().optional().catch(undefined) }),
   beforeLoad: ({ search }) => {
-    const destination = registeredDestination(search.redirect)
-    if (authenticated()) {
-      throw redirect({ href: destination, replace: true })
-    }
-    return { destination }
+    if (navigation('/login').type === 'redirect') throw redirect({ to: '/', replace: true })
+    return { destination: registeredDestination(search.redirect) }
   },
   component: LoginShell,
 })
@@ -68,42 +86,159 @@ const indexRoute = createRoute({
   },
 })
 
-const homeRoute = createRoute({
+function useIdentity() {
+  const { profile, english, tabs, dark } = useLoginStore()
+  const roles = profileRoles(profile)
+  const menus = filterMenuByRoles(applicationMenus(english), roles)
+  return { profile, english, roles, tabs, dark, menus }
+}
+
+const layoutRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/home',
-  beforeLoad: ({ location }) => {
-    if (!authenticated()) {
-      throw redirect({
-        to: passwordPath,
-        search: { redirect: location.href },
-        replace: true,
-      })
+  id: '_app',
+  beforeLoad: ({ location, preload }) => {
+    const result = navigation(location.href)
+    if (result.type === 'redirect') {
+      if (result.to === '/login') {
+        throw redirect({ to: passwordPath, search: { redirect: result.redirect }, replace: true })
+      }
+      throw redirect({ to: result.to, replace: true })
+    }
+    if (result.type === 'external') {
+      if (!preload) window.open(result.href, '_blank', 'noopener,noreferrer')
+      const previous = router.state.resolvedLocation
+      if (previous && navigation(previous.pathname).type === 'allow') {
+        throw redirect({
+          to: previous.pathname,
+          search: previous.search,
+          hash: previous.hash,
+          replace: true,
+        })
+      }
+      throw redirect({ to: '/home', replace: true })
     }
   },
-  onEnter: ({ pathname }) => {
-    const { tabs } = useLoginStore.getState()
-    if (!tabs.includes(pathname)) useLoginStore.setState({ tabs: [...tabs, pathname] })
+  component: function Shell() {
+    const { profile, english, menus, tabs, dark } = useIdentity()
+    if (!profile) return null
+    return (
+      <AppLayout
+        menus={menus}
+        english={english}
+        dark={dark}
+        toggleTheme={() => useLoginStore.setState({ dark: !dark })}
+        toggleLanguage={() => useLoginStore.setState({ english: !english })}
+        tabs={tabs}
+        logout={<Logout />}
+      >
+        <Outlet />
+      </AppLayout>
+    )
   },
+})
+
+function rememberTab({ pathname }: { pathname: string }) {
+  const path = routePath(pathname)
+  const { tabs } = useLoginStore.getState()
+  if (!tabs.includes(path)) useLoginStore.setState({ tabs: [...tabs, path] })
+}
+
+const homeRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/home',
+  onEnter: rememberTab,
   component: function Home() {
-    const { profile, english } = useLoginStore()
+    const { profile, english, roles } = useIdentity()
     if (!profile) return null
     const role = roleLabels[profile.role]
     return (
       <HomePage
         userName={profile.username}
-        roles={profile.roles ?? [roleCodes[profile.role]]}
+        roles={roles}
         role={english ? role.en : role.zh}
         english={english}
-      >
-        <Logout />
-      </HomePage>
+      />
     )
+  },
+})
+
+const manageRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/manage',
+  beforeLoad: ({ location }) => {
+    const roles = profileRoles(useLoginStore.getState().profile)
+    const menus = filterMenuByRoles(applicationMenus(false), roles)
+    const firstChild = resolveMenuPath(menus, location.pathname).at(-1)?.children?.[0]
+    throw redirect({
+      to: firstChild?.path ?? '/403',
+      search: location.search,
+      hash: location.hash,
+      replace: true,
+    })
+  },
+})
+
+const manageRoutes = (['user', 'role', 'menu'] as const).map((section) =>
+  createRoute({
+    getParentRoute: () => layoutRoute,
+    path: `/manage/${section}` as const,
+    onEnter: rememberTab,
+    component: function Management() {
+      const { menus, english } = useIdentity()
+      const path = `/manage/${section}`
+      const item = resolveMenuPath(menus, path).at(-1)
+      if (!item) return null
+      const accounts = demoAccounts.map(({ username, role }) => ({
+        username,
+        code: roleCodes[role],
+        name: roleLabels[role][english ? 'en' : 'zh'],
+      }))
+      const links = menus
+        .flatMap((menu) => [menu, ...(menu.children ?? [])])
+        .map(({ label, path, meta }) => ({ label, path: meta?.href ?? path }))
+      return (
+        <ManagePage
+          section={section}
+          title={item.label}
+          english={english}
+          accounts={accounts}
+          links={links}
+        />
+      )
+    },
+  }),
+)
+
+const errorRoutes = ([403, 404] as const).map((code) =>
+  createRoute({
+    getParentRoute: () => layoutRoute,
+    path: `/${code}` as const,
+    component: function ErrorView() {
+      const english = useLoginStore((state) => state.english)
+      return <ErrorPage code={code} english={english} />
+    },
+  }),
+)
+
+const externalRoute = createRoute({ getParentRoute: () => layoutRoute, path: '/external' })
+const unknownRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '$',
+  beforeLoad: () => {
+    throw redirect({ to: '/404', replace: true })
   },
 })
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
-  homeRoute,
+  layoutRoute.addChildren([
+    homeRoute,
+    manageRoute,
+    ...manageRoutes,
+    ...errorRoutes,
+    externalRoute,
+    unknownRoute,
+  ]),
   loginRoute.addChildren([loginIndexRoute, ...loginRoutes]),
 ])
 
