@@ -13,13 +13,7 @@ export const loginViews = {
     hintEn: 'Codes are unavailable in this demo. Choose an account on the password login page.',
   },
   register: { path: 'register', zh: '注册账号', en: 'Register' },
-  reset: {
-    path: 'reset-pwd',
-    zh: '重置密码',
-    en: 'Reset password',
-    hint: '演示账号使用固定密码。返回密码登录后，点击快捷身份即可登录。',
-    hintEn: 'Demo passwords are fixed. Return to password login and choose an account.',
-  },
+  reset: { path: 'reset-pwd', zh: '重置密码', en: 'Reset password' },
 } as const
 
 export const passwordPath = `/login/${loginViews.password.path}` as const
@@ -71,6 +65,8 @@ export function redirectFromLogin(
   return loginDestination(checkTabClear(lastLoginUserId, userId), redirect)
 }
 
+const passwordPattern = /^\w{6,18}$/
+
 export const loginSchema = z.object({
   username: z
     .string()
@@ -79,7 +75,7 @@ export const loginSchema = z.object({
   password: z
     .string()
     .min(1, '请输入密码')
-    .regex(/^\w{6,18}$/, '密码须为 6–18 位字母、数字或下划线'),
+    .regex(passwordPattern, '密码须为 6–18 位字母、数字或下划线'),
 })
 
 export type Credentials = z.infer<typeof loginSchema>
@@ -136,6 +132,23 @@ export function validateRegisterForm(input: {
   } else if (input.confirmPassword !== input.password) {
     errors.confirmPassword = 'mismatch'
   }
+  return errors
+}
+
+export function validateResetPassword(
+  input: { phone: string; code: string; password: string; confirmPassword: string },
+  action: 'sendCode' | 'submit',
+): Partial<Record<'phone' | 'code' | 'password' | 'confirmPassword', string>> {
+  if (action === 'sendCode') {
+    const phone = validateCaptchaPhone(input.phone)
+    return phone ? { phone } : {}
+  }
+
+  const errors: ReturnType<typeof validateResetPassword> = validateCodeLogin(input)
+  if (!input.password.trim()) errors.password = 'required'
+  else if (!passwordPattern.test(input.password)) errors.password = 'invalid'
+  if (!input.confirmPassword.trim()) errors.confirmPassword = 'required'
+  else if (input.confirmPassword !== input.password) errors.confirmPassword = 'mismatch'
   return errors
 }
 

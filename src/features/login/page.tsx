@@ -15,7 +15,7 @@ import {
   Sun,
   UserRound,
 } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import {
@@ -58,6 +58,7 @@ import {
   useLoginStore,
   validateCaptchaPhone,
   validateRegisterForm,
+  validateResetPassword,
   type Credentials,
 } from './logic'
 
@@ -165,7 +166,6 @@ type LoginView = (typeof loginViews)[keyof typeof loginViews]
 
 export function LoginEntry({ view }: { view: LoginView }) {
   const english = useLoginStore((state) => state.english)
-  const search = useSearch({ from: '/login' })
   return (
     <>
       <h2 data-testid="login-subtitle" className="mb-4 text-lg font-semibold">
@@ -175,17 +175,8 @@ export function LoginEntry({ view }: { view: LoginView }) {
         <CodeLogin />
       ) : view.path === loginViews.register.path ? (
         <RegisterForm />
-      ) : 'hint' in view ? (
-        <div className="space-y-6">
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            {english ? view.hintEn : view.hint}
-          </p>
-          <Button asChild className="h-10 w-full rounded-full">
-            <Link data-testid="login-back-pwd" to={passwordPath} search={search}>
-              {english ? 'Back to password login' : '返回密码登录'}
-            </Link>
-          </Button>
-        </div>
+      ) : view.path === loginViews.reset.path ? (
+        <ResetPassword />
       ) : (
         <PasswordLogin />
       )}
@@ -472,6 +463,245 @@ function RegisterForm() {
   )
 }
 
+function ResetCodeButton({ checkPhone }: { checkPhone: () => boolean }) {
+  const english = useLoginStore((state) => state.english)
+  const [sending, setSending] = useState(false)
+  const [seconds, setSeconds] = useState(0)
+  const pending = useRef<number | undefined>(undefined)
+  const countdown = useRef<number | undefined>(undefined)
+
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(pending.current)
+      window.clearInterval(countdown.current)
+      toast.dismiss('reset-pwd-sent')
+    }
+  }, [])
+
+  function sendCode() {
+    if (pending.current !== undefined || countdown.current !== undefined || !checkPhone()) return
+    setSending(true)
+    pending.current = window.setTimeout(() => {
+      pending.current = undefined
+      setSending(false)
+      toast.success(english ? 'Code sent (Mock)' : '验证码发送成功（模拟）', {
+        id: 'reset-pwd-sent',
+      })
+      let remaining = 10
+      setSeconds(remaining)
+      countdown.current = window.setInterval(() => {
+        remaining -= 1
+        setSeconds(remaining)
+        if (remaining === 0) {
+          window.clearInterval(countdown.current)
+          countdown.current = undefined
+        }
+      }, 1000)
+    }, 500)
+  }
+
+  const sendLabel = english ? 'Get code' : '获取验证码'
+  const resendLabel = english ? `Resend in ${seconds}s` : `${seconds}秒后重新获取`
+  return (
+    <Button
+      data-testid="reset-pwd-send-code"
+      type="button"
+      variant="outline"
+      className="h-10 w-32 shrink-0 border-border px-2 tabular-nums shadow-none disabled:text-muted-foreground disabled:opacity-100 dark:bg-transparent"
+      disabled={sending || seconds > 0}
+      aria-busy={sending}
+      onClick={sendCode}
+    >
+      {sending ? (
+        <>
+          <LoaderCircle aria-hidden="true" className="motion-safe:animate-spin" />
+          {english ? 'Sending' : '发送中'}
+        </>
+      ) : seconds > 0 ? (
+        resendLabel
+      ) : (
+        sendLabel
+      )}
+    </Button>
+  )
+}
+
+function ResetPasswordInput(props: ComponentProps<typeof Input>) {
+  const english = useLoginStore((state) => state.english)
+  const [visible, setVisible] = useState(false)
+  const confirmation = props.name === 'confirmPassword'
+  const label = english
+    ? `${visible ? 'Hide' : 'Show'} ${confirmation ? 'password confirmation' : 'new password'}`
+    : `${visible ? '隐藏' : '显示'}${confirmation ? '确认密码' : '新密码'}`
+
+  return (
+    <div className="relative">
+      <Input
+        {...props}
+        type={visible ? 'text' : 'password'}
+        autoComplete="new-password"
+        className="h-10 pr-10 shadow-none dark:bg-transparent"
+      />
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={label}
+        aria-pressed={visible}
+        onClick={() => setVisible(!visible)}
+        className="absolute top-1 right-1 text-foreground"
+      >
+        {visible ? <EyeOff className="size-4.5" /> : <Eye className="size-4.5" />}
+      </Button>
+    </div>
+  )
+}
+
+type ResetValues = Parameters<typeof validateResetPassword>[0]
+
+function ResetPassword() {
+  const english = useLoginStore((state) => state.english)
+  const search = useSearch({ from: '/login' })
+  const router = useRouter()
+  const [values, setValues] = useState<ResetValues>({
+    phone: '',
+    code: '',
+    password: '',
+    confirmPassword: '',
+  })
+  const [phoneChecked, setPhoneChecked] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
+  const errors = validateResetPassword(values, 'submit')
+
+  function checkPhone() {
+    setPhoneChecked(true)
+    return !validateResetPassword(values, 'sendCode').phone
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSubmitted(true)
+    if (Object.keys(errors).length) return
+
+    toast.success(
+      <span data-testid="reset-pwd-success">
+        {english
+          ? 'Password reset simulated. Your actual password is unchanged.'
+          : '模拟重置成功，实际密码未更改'}
+      </span>,
+      { id: 'reset-pwd-success' },
+    )
+    void router.navigate({ to: passwordPath, search, replace: true })
+  }
+
+  function field(name: keyof ResetValues, hint: string, errorId: string, invalidHint: string) {
+    const showError =
+      submitted ||
+      (name === 'phone' && phoneChecked) ||
+      (name === 'confirmPassword' && values.confirmPassword !== '')
+    const error = showError && errors[name]
+    return {
+      props: {
+        name,
+        value: values[name],
+        onChange: (event: FormEvent<HTMLInputElement>) => {
+          const value = event.currentTarget.value
+          setValues((current) => ({ ...current, [name]: value }))
+        },
+        required: true,
+        placeholder: hint,
+        'aria-label': hint,
+        'aria-invalid': Boolean(error),
+        'aria-describedby': error ? errorId : undefined,
+      },
+      feedback: error && (
+        <p id={errorId} data-testid={errorId} role="alert" className="login-feedback">
+          {error === 'required' ? hint : invalidHint}
+        </p>
+      ),
+    }
+  }
+
+  const phone = field(
+    'phone',
+    english ? 'Enter your phone number' : '请输入手机号',
+    'reset-pwd-phone-error',
+    english ? 'Invalid phone number' : '手机号格式不正确',
+  )
+  const code = field(
+    'code',
+    english ? 'Enter code' : '请输入验证码',
+    'reset-pwd-code-error',
+    english ? 'Enter a six-digit code' : '请输入 6 位数字验证码',
+  )
+  const password = field(
+    'password',
+    english ? 'Enter a new password' : '请输入新密码',
+    'reset-pwd-password-error',
+    english ? 'Use 6–18 letters, digits or underscores.' : '密码须为 6–18 位字母、数字或下划线',
+  )
+  const confirmPassword = field(
+    'confirmPassword',
+    english ? 'Confirm your new password' : '请确认新密码',
+    'reset-pwd-confirm-password-error',
+    english ? 'Passwords do not match' : '两次输入的密码不一致',
+  )
+
+  return (
+    <form data-testid="reset-pwd-form" noValidate onSubmit={submit}>
+      <div className="login-field has-[.login-feedback]:pb-2">
+        <Input
+          {...phone.props}
+          data-testid="reset-pwd-phone"
+          type="tel"
+          autoComplete="tel"
+          className="h-10 shadow-none dark:bg-transparent"
+        />
+        {phone.feedback}
+      </div>
+      <div className="login-field has-[.login-feedback]:pb-2">
+        <div data-testid="reset-pwd-code-row" className="flex items-center gap-3 sm:gap-4">
+          <Input
+            {...code.props}
+            data-testid="reset-pwd-code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            className="h-10 min-w-0 flex-1 shadow-none dark:bg-transparent"
+          />
+          <ResetCodeButton checkPhone={checkPhone} />
+        </div>
+        {code.feedback}
+      </div>
+      <div className="login-field has-[.login-feedback]:pb-2">
+        <ResetPasswordInput {...password.props} data-testid="reset-pwd-password" />
+        {password.feedback}
+      </div>
+      <div className="login-field has-[.login-feedback]:pb-2">
+        <ResetPasswordInput {...confirmPassword.props} data-testid="reset-pwd-confirm-password" />
+        {confirmPassword.feedback}
+      </div>
+      <div className="flex flex-col gap-4.5">
+        <Button
+          data-testid="reset-pwd-submit"
+          type="submit"
+          className="h-10 w-full rounded-full text-base dark:bg-sidebar-primary dark:text-white dark:hover:bg-sidebar-primary/90"
+        >
+          {english ? 'Confirm' : '确认'}
+        </Button>
+        <Button
+          asChild
+          variant="outline"
+          className="h-10 w-full rounded-full border-border text-base shadow-none dark:bg-transparent"
+        >
+          <Link data-testid="reset-pwd-back" to={passwordPath} search={search}>
+            <span data-testid="login-back-pwd">{english ? 'Back' : '返回'}</span>
+          </Link>
+        </Button>
+      </div>
+    </form>
+  )
+}
+
 export const roleLabels = {
   'super-admin': {
     zh: '超级管理员',
@@ -658,13 +888,13 @@ function PasswordLogin() {
           {english ? 'Remember me' : '记住我'}
         </Label>
         <Link
-          data-testid="login-reset-pwd"
+          data-testid="login-forgot-password"
           disabled={isSubmitting}
           to={`/login/${resetView.path}`}
           search={search}
           className="rounded-sm text-sm text-primary underline-offset-4 hover:underline focus-visible:ring-2"
         >
-          {english ? 'Forgot password?' : '忘记密码？'}
+          <span data-testid="login-reset-pwd">{english ? 'Forgot password?' : '忘记密码？'}</span>
         </Link>
       </div>
       <Button
