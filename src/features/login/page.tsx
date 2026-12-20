@@ -42,6 +42,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
+import { CodeLogin } from './code-login'
 import {
   LoginRequestError,
   checkTabClear,
@@ -144,7 +145,9 @@ export function LoginEntry({ view }: { view: LoginView }) {
       <h2 data-testid="login-subtitle" className="mb-4 text-lg font-semibold">
         {english ? view.en : view.zh}
       </h2>
-      {'hint' in view ? (
+      {view.path === loginViews.code.path ? (
+        <CodeLogin />
+      ) : 'hint' in view ? (
         <div className="space-y-6">
           <p className="text-sm leading-relaxed text-muted-foreground">
             {english ? view.hintEn : view.hint}

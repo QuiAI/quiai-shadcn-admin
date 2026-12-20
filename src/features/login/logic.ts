@@ -83,6 +83,36 @@ export const loginSchema = z.object({
 
 export type Credentials = z.infer<typeof loginSchema>
 
+const phonePattern = /^1[3-9]\d{9}$/
+
+export function validateCaptchaPhone(phone: string): 'required' | 'invalid' | null {
+  if (!phone.trim()) return 'required'
+  return phonePattern.test(phone) ? null : 'invalid'
+}
+
+const requiredText = z.string().refine((value) => value.trim() !== '', 'required')
+const codeLoginSchema = z.object({
+  phone: requiredText.pipe(z.string().regex(phonePattern, 'invalid')),
+  code: requiredText.pipe(z.string().regex(/^\d{6}$/, 'invalid')),
+})
+
+export function validateCodeLogin(input: { phone: string; code: string }): {
+  phone?: 'required' | 'invalid'
+  code?: 'required' | 'invalid'
+} {
+  const result = codeLoginSchema.safeParse(input)
+  const errors: ReturnType<typeof validateCodeLogin> = {}
+  if (!result.success) {
+    for (const issue of result.error.issues) {
+      const field = issue.path[0]
+      if (field === 'phone' || field === 'code') {
+        errors[field] = issue.message === 'required' ? 'required' : 'invalid'
+      }
+    }
+  }
+  return errors
+}
+
 export const defaultAccount = {
   userId: 'soybean',
   role: 'super-admin',
