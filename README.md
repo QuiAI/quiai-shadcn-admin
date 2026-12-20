@@ -12,4 +12,4 @@
 
 - GitHub Pages 使用 Hash 路由。PR 执行类型、Lint、Knip 和构建检查。main 通过后发布同一份构建产物，`version.json` 记录提交和 Actions 链接。测验页填写站点根地址并选择 Hash。
 - 本地复现 Pages 时，运行 `pnpm build --mode pages --base /quiai-shadcn-admin/` 和 `pnpm preview --base /quiai-shadcn-admin/`。
-- Vercel 预留根路径部署配置。导入仓库根目录后，`vercel.json` 使用默认 Vite 构建和 SPA 回退，登录路径为 `/login/pwd-login`。
+- [Vercel 生产站](https://quiteer-shadcn-admin.vercel.app/login/pwd-login) 关联 `QuiAI/quiai-shadcn-admin` 的 `main` 分支，保留原域名。`vercel.json` 使用默认 Vite 构建和 SPA 回退，登录路径为 `/login/pwd-login`。
