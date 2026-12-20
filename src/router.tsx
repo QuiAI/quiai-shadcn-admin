@@ -10,8 +10,10 @@ import {
 import { z } from 'zod'
 import { AboutPage } from '@/features/about/page'
 import { CopyPage } from '@/features/copy/page'
+import { rootPath, serviceError } from '@/features/error/constants'
 import { NotFoundPage } from '@/features/error/not-found'
 import { ErrorPage } from '@/features/error/page'
+import { ServiceErrorPage } from '@/features/error/service-error'
 import { HomePage } from '@/features/home/page'
 import { ProfilePage } from '@/features/home/profile'
 import {
@@ -43,8 +45,19 @@ const barcodePath = '/plugin/barcode'
 const copyPath = '/plugin/copy'
 
 function applicationMenus(english: boolean) {
+  const menus = baseMenus(english).map((menu) => {
+    if (menu.key !== 'exception') return menu
+    const children = menu.children ?? []
+    if (children.some((item) => item.path === serviceError.examplePath)) return menu
+    const example = {
+      key: 'exception_500',
+      path: serviceError.examplePath,
+      label: serviceError.code,
+    }
+    return { ...menu, children: [...children, example] }
+  })
   return [
-    ...baseMenus(english),
+    ...menus,
     {
       key: 'plugin',
       path: pluginPath,
@@ -96,7 +109,7 @@ const loginRoute = createRoute({
     const destination = shellDestination(search.redirect)
     if (navigation('/login').type === 'redirect') {
       throw redirect({
-        href: destination ?? (search.redirect ? resolveLoginRedirect(search.redirect) : '/'),
+        href: destination ?? (search.redirect ? resolveLoginRedirect(search.redirect) : rootPath),
         replace: true,
       })
     }
@@ -123,7 +136,7 @@ const loginRoutes = Object.values(loginViews).map((view) =>
 
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/',
+  path: rootPath,
   beforeLoad: ({ location }) => {
     throw redirect({
       to: protectedPaths.home,
@@ -386,6 +399,24 @@ const notFoundRoute = createRoute({
   component: NotFoundView,
 })
 
+function ServiceErrorView() {
+  const { english, dark } = useLoginStore()
+  return <ServiceErrorPage english={english} dark={dark} />
+}
+
+const serviceErrorRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: serviceError.path,
+  component: ServiceErrorView,
+})
+
+const exception500Route = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: serviceError.examplePath,
+  onEnter: rememberTab,
+  component: ServiceErrorView,
+})
+
 const externalRoute = createRoute({ getParentRoute: () => layoutRoute, path: '/external' })
 const unknownRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -402,6 +433,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   forbiddenRoute,
   notFoundRoute,
+  serviceErrorRoute,
   layoutRoute.addChildren([
     homeRoute,
     aboutRoute,
@@ -415,6 +447,7 @@ const routeTree = rootRoute.addChildren([
     exceptionRoute,
     exception403Route,
     exception404Route,
+    exception500Route,
     externalRoute,
   ]),
   loginRoute.addChildren([loginIndexRoute, ...loginRoutes]),
