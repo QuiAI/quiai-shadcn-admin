@@ -33,6 +33,7 @@ import {
 } from '@/features/login/logic'
 import { LoginShell, LoginEntry, Logout, roleLabels } from '@/features/login/page'
 import { ManagePage } from '@/features/manage/page'
+import { RolePage } from '@/features/manage/role/page'
 import { useAuthStore } from '@/sdk'
 
 const rootRoute = createRootRoute({ component: Outlet })
@@ -311,6 +312,10 @@ const manageRoutes = (['user', 'role', 'menu'] as const).map((section) =>
       const path = `/manage/${section}`
       const item = resolveMenuPath(menus, path).at(-1)
       if (!item || !profile) return null
+      if (section === 'role') {
+        const identityKey = JSON.stringify([profile.userId, roles])
+        return <RolePage key={identityKey} identityKey={identityKey} english={english} />
+      }
       const accounts = demoAccounts.map(({ username, role }) => ({
         username,
         code: roleCodes[role],

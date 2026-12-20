@@ -2,6 +2,7 @@ import { HttpResponse, delay, http } from 'msw'
 import type { HomeCharts, HomeOverview } from '@/features/home/logic'
 import { defaultAccount, demoAccounts, loginSchema, roleCodes } from '@/features/login/logic'
 import type { PermissionCode } from '@/sdk'
+import { roleHandlers } from './roles'
 
 const accounts = [defaultAccount, ...demoAccounts]
 const permissions: Record<(typeof accounts)[number]['role'], PermissionCode[]> = {
@@ -35,6 +36,7 @@ const MOCK_ORDERS = [
 ]
 
 export const handlers = [
+  ...roleHandlers,
   http.post('/api/v1/auth/login', async ({ request }) => {
     const { data } = loginSchema.safeParse(await request.json().catch(() => null))
     const account = accounts.find(
