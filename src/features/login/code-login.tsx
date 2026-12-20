@@ -82,7 +82,7 @@ export function CodeLogin() {
 
   return (
     <form data-testid="code-login-form" noValidate onSubmit={submit}>
-      <div className="login-field">
+      <div className="login-field mb-2">
         <Input
           data-testid="code-login-phone"
           name="phone"

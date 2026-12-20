@@ -856,7 +856,7 @@ function UserDirectory({
               data-testid="user-batch-delete"
               variant="outline"
               size="sm"
-              className={deleteOutline}
+              className={cn(deleteOutline, 'dark:disabled:opacity-90')}
               disabled={!checkedRowKeys.length || !list.data?.records.length}
               onClick={() => open({ type: 'delete', target: { mode: 'batch', checkedRowKeys } })}
             >
