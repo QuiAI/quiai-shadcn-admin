@@ -6,7 +6,7 @@
 
 ## 本地开发
 
-使用 Node 22 和 package.json 指定的 pnpm。运行 `pnpm install --frozen-lockfile` 后用 `pnpm dev` 开发，提交前运行 `pnpm verify`。
+使用 Node 24 LTS 和 package.json 指定的 pnpm。运行 `pnpm install --frozen-lockfile` 后用 `pnpm dev` 开发，提交前运行 `pnpm verify`。
 
 ## 部署
 
