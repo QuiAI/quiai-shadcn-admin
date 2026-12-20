@@ -14,6 +14,7 @@
     "verify": "pnpm typecheck && pnpm lint && pnpm knip && pnpm build"
   },
   "dependencies": {
+    "@bwip-js/browser": "4.11.4",
     "@hookform/resolvers": "^4.1.0",
     "@sentry/react": "^9.0.0",
     "@tanstack/react-query": "^5.66.0",

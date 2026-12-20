@@ -4,6 +4,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   redirect,
 } from '@tanstack/react-router'
 import { z } from 'zod'
@@ -13,7 +14,7 @@ import { ErrorPage } from '@/features/error/page'
 import { HomePage } from '@/features/home/page'
 import { ProfilePage } from '@/features/home/profile'
 import {
-  applicationMenus,
+  applicationMenus as baseMenus,
   filterMenuByRoles,
   resolveMenuPath,
   resolveNavigation,
@@ -34,6 +35,22 @@ import { ManagePage } from '@/features/manage/page'
 import { useAuthStore } from '@/sdk'
 
 const rootRoute = createRootRoute({ component: Outlet })
+const pluginPath = '/plugin'
+const barcodePath = '/plugin/barcode'
+
+function applicationMenus(english: boolean) {
+  return [
+    ...baseMenus(english),
+    {
+      key: 'plugin',
+      path: pluginPath,
+      label: english ? 'Plugins' : '插件示例',
+      children: [
+        { key: 'plugin_barcode', path: barcodePath, label: english ? 'Barcode' : '条形码' },
+      ],
+    },
+  ]
+}
 
 function profileRoles(profile: ReturnType<typeof useLoginStore.getState>['profile']) {
   return profile ? (profile.roles ?? [roleCodes[profile.role]]) : []
@@ -229,6 +246,21 @@ function Profile() {
   )
 }
 
+const pluginRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: pluginPath,
+  beforeLoad: ({ location }) => {
+    throw redirect({ to: barcodePath, search: location.search, hash: location.hash, replace: true })
+  },
+})
+
+const barcodeRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: barcodePath,
+  onEnter: rememberTab,
+  component: lazyRouteComponent(() => import('@/features/barcode/page'), 'BarcodePage'),
+})
+
 const profileRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: protectedPaths.profile,
@@ -354,6 +386,8 @@ const routeTree = rootRoute.addChildren([
   layoutRoute.addChildren([
     homeRoute,
     aboutRoute,
+    pluginRoute,
+    barcodeRoute,
     profileRoute,
     userCenterRoute,
     manageRoute,
