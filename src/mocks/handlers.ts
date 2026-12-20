@@ -2,6 +2,7 @@ import { HttpResponse, delay, http } from 'msw'
 import type { HomeCharts, HomeOverview } from '@/features/home/logic'
 import { defaultAccount, demoAccounts, loginSchema, roleCodes } from '@/features/login/logic'
 import type { PermissionCode } from '@/sdk'
+import { menuHandlers } from './menu'
 import { roleHandlers } from './roles'
 
 const accounts = [defaultAccount, ...demoAccounts]
@@ -36,6 +37,7 @@ const MOCK_ORDERS = [
 ]
 
 export const handlers = [
+  ...menuHandlers,
   ...roleHandlers,
   http.post('/api/v1/auth/login', async ({ request }) => {
     const { data } = loginSchema.safeParse(await request.json().catch(() => null))

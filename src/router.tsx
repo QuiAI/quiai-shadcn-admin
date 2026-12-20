@@ -32,6 +32,7 @@ import {
   useLoginStore,
 } from '@/features/login/logic'
 import { LoginShell, LoginEntry, Logout, roleLabels } from '@/features/login/page'
+import { MenuPage } from '@/features/manage/menu/page'
 import { ManagePage } from '@/features/manage/page'
 import { RolePage } from '@/features/manage/role/page'
 import { useAuthStore } from '@/sdk'
@@ -312,8 +313,11 @@ const manageRoutes = (['user', 'role', 'menu'] as const).map((section) =>
       const path = `/manage/${section}`
       const item = resolveMenuPath(menus, path).at(-1)
       if (!item || !profile) return null
+      const identityKey = JSON.stringify([profile.userId, roles])
+      if (section === 'menu') {
+        return <MenuPage key={identityKey} identityKey={identityKey} english={english} />
+      }
       if (section === 'role') {
-        const identityKey = JSON.stringify([profile.userId, roles])
         return <RolePage key={identityKey} identityKey={identityKey} english={english} />
       }
       const accounts = demoAccounts.map(({ username, role }) => ({
@@ -326,7 +330,7 @@ const manageRoutes = (['user', 'role', 'menu'] as const).map((section) =>
         .map(({ label, path, meta }) => ({ label, path: meta?.href ?? path }))
       return (
         <ManagePage
-          identityKey={JSON.stringify([profile.userId, roles])}
+          identityKey={identityKey}
           section={section}
           title={item.label}
           english={english}
