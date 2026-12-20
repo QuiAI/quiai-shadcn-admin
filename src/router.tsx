@@ -243,10 +243,10 @@ const manageRoutes = (['user', 'role', 'menu'] as const).map((section) =>
     path: `/manage/${section}` as const,
     onEnter: rememberTab,
     component: function Management() {
-      const { menus, english } = useIdentity()
+      const { menus, english, profile, roles } = useIdentity()
       const path = `/manage/${section}`
       const item = resolveMenuPath(menus, path).at(-1)
-      if (!item) return null
+      if (!item || !profile) return null
       const accounts = demoAccounts.map(({ username, role }) => ({
         username,
         code: roleCodes[role],
@@ -257,6 +257,7 @@ const manageRoutes = (['user', 'role', 'menu'] as const).map((section) =>
         .map(({ label, path, meta }) => ({ label, path: meta?.href ?? path }))
       return (
         <ManagePage
+          identityKey={JSON.stringify([profile.userId, roles])}
           section={section}
           title={item.label}
           english={english}
