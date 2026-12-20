@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-router'
 import { z } from 'zod'
 import { AboutPage } from '@/features/about/page'
+import { NotFoundPage } from '@/features/error/not-found'
 import { ErrorPage } from '@/features/error/page'
 import { HomePage } from '@/features/home/page'
 import { ProfilePage } from '@/features/home/profile'
@@ -293,27 +294,40 @@ const exception403Route = createRoute({
   component: ForbiddenView,
 })
 
-const notFoundRoute = createRoute({
+function NotFoundView() {
+  const { english, dark } = useLoginStore()
+  return <NotFoundPage english={english} dark={dark} />
+}
+
+const exception404Route = createRoute({
   getParentRoute: () => layoutRoute,
+  path: '/exception/404',
+  // AppLayout includes the current path in its tabs. Don't persist a missing page.
+  component: NotFoundView,
+})
+
+const notFoundRoute = createRoute({
+  getParentRoute: () => rootRoute,
   path: '/404',
-  component: function NotFoundView() {
-    const english = useLoginStore((state) => state.english)
-    return <ErrorPage code={404} english={english} />
-  },
+  component: NotFoundView,
 })
 
 const externalRoute = createRoute({ getParentRoute: () => layoutRoute, path: '/external' })
 const unknownRoute = createRoute({
-  getParentRoute: () => layoutRoute,
+  getParentRoute: () => rootRoute,
   path: '$',
   beforeLoad: () => {
-    throw redirect({ to: '/404', replace: true })
+    // main.tsx awaits restoreSession before mounting this complete route tree.
+    // Only a previously committed shell match indicates in-app navigation.
+    const inShell = router.state.matches.some((match) => match.routeId === layoutRoute.id)
+    throw redirect({ to: inShell ? '/exception/404' : '/404', replace: true })
   },
 })
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
   forbiddenRoute,
+  notFoundRoute,
   layoutRoute.addChildren([
     homeRoute,
     aboutRoute,
@@ -322,11 +336,11 @@ const routeTree = rootRoute.addChildren([
     ...manageRoutes,
     exceptionRoute,
     exception403Route,
-    notFoundRoute,
+    exception404Route,
     externalRoute,
-    unknownRoute,
   ]),
   loginRoute.addChildren([loginIndexRoute, ...loginRoutes]),
+  unknownRoute,
 ])
 
 export const router = createRouter({

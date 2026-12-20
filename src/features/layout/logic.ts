@@ -176,7 +176,10 @@ export function applicationMenus(english: boolean): MenuItem[] {
       key: 'exception',
       path: '/exception',
       label: english ? 'Exception' : '异常页',
-      children: [{ key: 'exception_403', path: '/exception/403', label: '403' }],
+      children: [
+        { key: 'exception_403', path: '/exception/403', label: '403' },
+        { key: 'exception_404', path: '/exception/404', label: '404' },
+      ],
     },
     {
       key: 'external',
